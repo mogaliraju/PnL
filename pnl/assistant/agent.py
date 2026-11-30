@@ -1,4 +1,5 @@
-"""PnL assistant: Claude Opus 4.6 on Amazon Bedrock, falling back to Claude Sonnet 4.5, then GPT OSS 120B (Converse API) with read-only tools (DESIGN.md 9).
+"""PnL assistant: Claude Opus 5.5 on the Claude API, falling back to Bedrock (Claude Opus 4.6, then Claude
+Sonnet 4.5, then GPT OSS 120B, Converse API), with read-only tools (DESIGN.md 9).
 
 Flow for one question:
   user message -> converse_stream(messages, tools) -> stream text to the browser
@@ -6,6 +7,9 @@ Flow for one question:
   -> at most MAX_ROUNDS model calls, then a final answer is required.
 
 Configuration (environment):
+  ANTHROPIC_API_KEY         Claude Console API key. When set, the Claude API model is tried first.
+  ANTHROPIC_MODEL_ID        default claude-opus-5-5; 'none' skips the Claude API.
+  ANTHROPIC_EFFORT          default medium (low | medium | high | xhigh | max)
   AWS_BEARER_TOKEN_BEDROCK  Bedrock API key (or normal AWS credentials)
   AWS_REGION                default ap-south-1 (Mumbai)
   BEDROCK_MODEL_ID          default global.anthropic.claude-opus-4-6-v1
@@ -24,7 +28,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from pnl import config
-from pnl.assistant import tools
+from pnl.assistant import anthropic_api, tools
 from pnl.utils import storage
 from pnl.utils.logger import get_logger
 
@@ -71,13 +75,47 @@ class RateLimited(RuntimeError):
 _client = None
 
 
-def configured() -> bool:
-    demo = bool(os.environ.get('PNL_ASSISTANT_FAKE')) and not config.IS_PRODUCTION
+ANTHROPIC_PREFIX = 'anthropic/'           # marks Claude API models in the chain; the rest are Bedrock ids
+
+
+def _demo() -> bool:
+    return bool(os.environ.get('PNL_ASSISTANT_FAKE')) and not config.IS_PRODUCTION
+
+
+def anthropic_model_id() -> str:
+    raw = (os.environ.get('ANTHROPIC_MODEL_ID') or anthropic_api.DEFAULT_MODEL).strip()
+    return '' if raw.lower() in ('none', 'off') else raw
+
+
+def anthropic_configured() -> bool:
+    """The Claude API is used when a key is set (never in demo mode, so the demo stays offline) or a test set a client."""
+    if not anthropic_model_id():
+        return False
+    return anthropic_api._client is not None or (bool(os.environ.get('ANTHROPIC_API_KEY')) and not _demo())
+
+
+def bedrock_configured() -> bool:
     return bool(os.environ.get('AWS_BEARER_TOKEN_BEDROCK') or os.environ.get('AWS_ACCESS_KEY_ID')
-                or os.environ.get('AWS_PROFILE') or demo)
+                or os.environ.get('AWS_PROFILE') or _demo() or _client is not None)
+
+
+def configured() -> bool:
+    return anthropic_configured() or bedrock_configured()
+
+
+def ensure_configured() -> None:
+    if not configured():
+        raise AssistantUnavailable('The assistant is not set up: set ANTHROPIC_API_KEY (a Claude Console API key) '
+                                   'and/or AWS_BEARER_TOKEN_BEDROCK (a Bedrock API key) on the server.')
+
+
+def main_model() -> str:
+    chain = model_chain()
+    return chain[0].removeprefix(ANTHROPIC_PREFIX) if chain else ''
 
 
 def model_id() -> str:
+    """The main Bedrock model (first after the Claude API)."""
     return os.environ.get('BEDROCK_MODEL_ID') or MODEL_ID_DEFAULT
 
 
@@ -95,10 +133,17 @@ def fallback_model_ids() -> list[str]:
 _down_until: dict[str, float] = {}
 
 
+def model_chain() -> list[str]:
+    chain = [ANTHROPIC_PREFIX + anthropic_model_id()] if anthropic_configured() else []
+    if bedrock_configured():
+        chain += [model_id(), *fallback_model_ids()]
+    return chain
+
+
 def models_to_try() -> list[str]:
-    """Main model first, then the fallbacks in order. Models that failed in the last few minutes
+    """Claude API first, then the Bedrock models in order. Models that failed in the last few minutes
     move to the back, so a question doesn't wait for a call that will fail again."""
-    chain = [model_id(), *fallback_model_ids()]
+    chain = model_chain()
     now = time.monotonic()
     return [m for m in chain if _down_until.get(m, 0) <= now] + [m for m in chain if _down_until.get(m, 0) > now]
 
@@ -146,8 +191,8 @@ def get_client():
     if _client is None and os.environ.get('PNL_ASSISTANT_FAKE') and not config.IS_PRODUCTION:
         _client = DemoClient()
     if _client is None:
-        if not configured():
-            raise AssistantUnavailable('The assistant is not set up: set AWS_BEARER_TOKEN_BEDROCK (a Bedrock API key) '
+        if not bedrock_configured():
+            raise AssistantUnavailable('Bedrock is not set up: set AWS_BEARER_TOKEN_BEDROCK (a Bedrock API key) '
                                        'and AWS_REGION on the server.')
         import boto3
         from botocore.config import Config
@@ -250,6 +295,11 @@ def _context_note(context: dict | None) -> str:
 
 
 def _converse_stream(messages, model):
+    if model.startswith(ANTHROPIC_PREFIX):
+        return anthropic_api.converse_stream(model.removeprefix(ANTHROPIC_PREFIX), SYSTEM_PROMPT, messages,
+                                             tools.tool_config())
+    # Claude API thinking blocks only mean something to the Claude API; Bedrock gets the rest.
+    messages = [{'role': m['role'], 'content': [b for b in m['content'] if 'anthropicBlock' not in b]} for m in messages]
     resp = get_client().converse_stream(
         modelId=model,
         system=[{'text': SYSTEM_PROMPT}],
@@ -290,6 +340,8 @@ def chat(username: str, text: str, context: dict | None = None, sid: str | None 
     shown, sources, files, scenario = [], [], [], None
     tokens = 0
     models = models_to_try()
+    if not models:
+        ensure_configured()
     failed = False
     for round_no in range(1, MAX_ROUNDS + 1):
         while True:                      # one attempt per model, until one answers or none is left
@@ -318,6 +370,11 @@ def chat(username: str, text: str, context: dict | None = None, sid: str | None 
                         elif 'toolUse' in delta and block is not None and 'toolUse' in block:
                             block['toolUse']['input'] += delta['toolUse'].get('input', '')
                         # reasoningContent deltas are the model's private reasoning: not shown, not kept
+                    elif 'anthropicBlock' in ev:                # Claude API thinking: kept for the next round only
+                        if block is not None:
+                            content.append(block)
+                            block = None
+                        content.append({'anthropicBlock': ev['anthropicBlock']})
                     elif 'contentBlockStop' in ev:
                         if block is not None:
                             content.append(block)
@@ -340,7 +397,8 @@ def chat(username: str, text: str, context: dict | None = None, sid: str | None 
                     continue
                 log.exception(f"Assistant model call failed ({models[0]}) [ref {ref}]")
                 name = type(e).__name__
-                msg = ("The assistant is busy right now. Try again in a minute." if 'Throttl' in name or 'Throttl' in str(e)
+                busy = any(w in name or w in str(e) for w in ('Throttl', 'RateLimit', 'Overloaded'))
+                msg = ("The assistant is busy right now. Try again in a minute." if busy
                        else f"The assistant couldn't answer (reference {ref}). Try again, and quote the reference if it keeps happening.")
                 yield {'type': 'error', 'message': msg}
                 failed = True
@@ -359,14 +417,16 @@ def chat(username: str, text: str, context: dict | None = None, sid: str | None 
                 except ValueError:
                     b['toolUse']['input'] = {'_unparseable': raw[:500]}
                 tool_uses.append(b['toolUse'])
-        content = [b for b in content if ('text' in b and b['text']) or 'toolUse' in b]
-        if not content:
-            content = [{'text': ''.join(shown) or '…'}]
+        content = [b for b in content if ('text' in b and b['text']) or 'toolUse' in b or 'anthropicBlock' in b]
+        if not any('text' in b or 'toolUse' in b for b in content):
+            content.append({'text': ''.join(shown) or '…'})
         messages.append({'role': 'assistant', 'content': content})
 
         if stop != 'tool_use' or not tool_uses:
             if stop == 'max_tokens':
                 yield {'type': 'text', 'text': '\n\n_(The answer was cut off. Ask a narrower question.)_'}
+            elif stop == 'refusal':
+                yield {'type': 'text', 'text': '\n\n_(The model stopped before finishing this answer. Try rephrasing the question.)_'}
             break
         if round_no == MAX_ROUNDS or tokens > REQUEST_TOKEN_BUDGET:
             yield {'type': 'error', 'message': 'That needed too many steps. Try asking about one project or one comparison at a time.'}

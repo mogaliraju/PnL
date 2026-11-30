@@ -18,8 +18,11 @@ Sign in at http://127.0.0.1:5050 with your normal production username and passwo
 1. In the Neon console, create a branch named `pre-redesign-golive` (a server-side snapshot).
 2. On this machine: `scripts/backup_production.sh` (dump, JSON copy, baseline figures, verified restore).
 
-## 2. Prepare Bedrock for the assistant (can be done later; the app works without it)
+## 2. Prepare the assistant's models (can be done later; the app works without it)
 
+The assistant calls **Claude Opus 5.5 on the Claude API** first, with a Claude Console API key (`ANTHROPIC_API_KEY`). If that call fails or declines before it has answered, the same question goes to the Bedrock models below. Either one alone is enough: without a Console key the assistant uses Bedrock only, and without Bedrock it uses the Claude API only. Prompts and tool results sent to the Claude API are processed by Anthropic outside India. If data must stay in India, set `ANTHROPIC_MODEL_ID=none` and use the GPT OSS setting below.
+
+0. In the Claude Console (platform.claude.com), create an API key for the app, and set a spend limit on its workspace.
 1. In the AWS console, Amazon Bedrock, region **Asia Pacific (Mumbai) `ap-south-1`**: enable model access for **Claude Opus 4.6** (main), **Claude Sonnet 4.5** and **gpt-oss-120b** (fallbacks, in that order). Anthropic asks for a short use-case form the first time.
    Claude is reached from Mumbai through the global cross-Region profile, so prompts and tool results may be processed in another AWS Region. GPT OSS runs in Mumbai. Set `BEDROCK_MODEL_ID=openai.gpt-oss-120b-1:0` and `BEDROCK_FALLBACK_MODEL_ID=none` if data must stay in India.
 2. Create a Bedrock API key (long-term, or a short-term key for a trial).
@@ -52,7 +55,10 @@ In the Render dashboard for `pnl-automatonsx`, Environment:
 | Variable | Value |
 |---|---|
 | `PNL_ENV` | `production` |
-| `AWS_BEARER_TOKEN_BEDROCK` | the Bedrock API key (step 2) |
+| `ANTHROPIC_API_KEY` | the Claude Console API key (step 2.0) |
+| `ANTHROPIC_MODEL_ID` | `claude-opus-5-5` (`none` skips the Claude API and uses Bedrock only) |
+| `ANTHROPIC_EFFORT` | optional, default `medium` (`low`, `medium`, `high`, `xhigh`, `max`) |
+| `AWS_BEARER_TOKEN_BEDROCK` | the Bedrock API key (step 2), the fallback |
 | `AWS_REGION` | `ap-south-1` |
 | `BEDROCK_MODEL_ID` | `global.anthropic.claude-opus-4-6-v1` |
 | `BEDROCK_FALLBACK_MODEL_ID` | `global.anthropic.claude-sonnet-4-5-20250929-v1:0,openai.gpt-oss-120b-1:0` (tried in order when a model fails before answering; `none` turns fallback off) |

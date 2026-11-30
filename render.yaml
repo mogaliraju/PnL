@@ -20,7 +20,11 @@ services:
         value: admin
       - key: PNL_BOOTSTRAP_ADMIN_PASSWORD
         sync: false          # Only used when there are no users. Set it in the dashboard, never in git.
-      # PnL assistant: Claude Opus 4.6 on Amazon Bedrock (global profile from Mumbai); fallbacks Sonnet 4.5, then GPT OSS 120B
+      # PnL assistant: Claude Opus 5.5 on the Claude API first; then Bedrock: Opus 4.6 (global profile from Mumbai), Sonnet 4.5, GPT OSS 120B
+      - key: ANTHROPIC_API_KEY
+        sync: false          # Claude Console API key
+      - key: ANTHROPIC_MODEL_ID
+        value: claude-opus-5-5
       - key: AWS_BEARER_TOKEN_BEDROCK
         sync: false          # Bedrock API key
       - key: AWS_REGION

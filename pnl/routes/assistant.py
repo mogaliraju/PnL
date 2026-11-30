@@ -19,7 +19,7 @@ log = get_logger(__name__)
 def _ready():
     try:
         agent._require_tables()
-        agent.get_client()
+        agent.ensure_configured()
         return None
     except agent.AssistantUnavailable as e:
         return str(e)
@@ -32,7 +32,7 @@ def get_session():
     if problem:
         return jsonify({'available': False, 'reason': problem, 'messages': []})
     sid = agent.current_session(session['user'], create=False)
-    return jsonify({'available': True, 'id': sid, 'model': agent.model_id(),
+    return jsonify({'available': True, 'id': sid, 'model': agent.main_model(),
                     'messages': agent.history(sid, session['user']) if sid else []})
 
 
