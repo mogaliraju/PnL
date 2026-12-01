@@ -27,6 +27,12 @@ from pnl.utils.logger import get_logger
 log = get_logger(__name__)
 
 MODEL_DEFAULT = 'claude-opus-5-5'
+# USD per million tokens (Claude API list prices): input, output, cache read, cache write (5-minute).
+PRICES = {
+    'claude-opus-5-5': (4.00, 20.00, 0.20, 5.00),
+    'claude-sonnet-5-5': (2.00, 10.00, 0.10, 2.50),
+    'claude-fable-5-2': (8.00, 40.00, 0.20, 10.00),
+}
 MAX_TOKENS = 16000
 MAX_CONTINUES = 12                      # pause_turn resumes per user turn
 MAX_TURNS_PER_CHAT = 40
@@ -130,7 +136,9 @@ def _out(r: dict, full: bool = False) -> dict:
     out = {'id': r['id'], 'project_id': r['project_id'], 'version_no': r['version_no'], 'title': r['title'],
            'status': r['status'], 'stage': r['stage'], 'error': r.get('error'), 'state': state,
            'created_by': r['created_by'], 'created_at': str(r['created_at']), 'updated_at': str(r['updated_at']),
-           'input_tokens': r['input_tokens'], 'output_tokens': r['output_tokens'], 'model_id': r.get('model_id'),
+           'usage': {'input': r['input_tokens'], 'output': r['output_tokens'], 'cache_read': r['cache_read_tokens'],
+                     'cache_write': r['cache_write_tokens'], 'cost_usd': float(r['cost_usd'] or 0)},
+           'model_id': r.get('model_id'),
            'skill_version': r.get('skill_version')}
     if full:
         out['messages'] = json.loads(r['display'] or '[]')
@@ -289,6 +297,20 @@ def split_state(text: str) -> tuple[str, dict | None]:
     return STATE_RE.sub('', text).strip(), state
 
 
+def usage_of(resp, model: str) -> dict:
+    u = resp.usage
+    t = {'input': int(getattr(u, 'input_tokens', 0) or 0), 'output': int(getattr(u, 'output_tokens', 0) or 0),
+         'cache_read': int(getattr(u, 'cache_read_input_tokens', 0) or 0),
+         'cache_write': int(getattr(u, 'cache_creation_input_tokens', 0) or 0)}
+    p = PRICES.get(model, PRICES[MODEL_DEFAULT])
+    t['cost_usd'] = round((t['input'] * p[0] + t['output'] * p[1] + t['cache_read'] * p[2] + t['cache_write'] * p[3]) / 1e6, 4)
+    return t
+
+
+def _add(a: dict, b: dict) -> dict:
+    return {k: round(a.get(k, 0) + b.get(k, 0), 4) for k in ('input', 'output', 'cache_read', 'cache_write', 'cost_usd')}
+
+
 def run_turn(chat_id: int) -> None:
     """One reply from the skill, resuming paused turns. Ends with status idle or failed."""
     with storage._connect() as conn:
@@ -298,13 +320,20 @@ def run_turn(chat_id: int) -> None:
     container = {'skills': [{'type': 'custom', 'skill_id': r['skill_id'], 'version': r['skill_version'] or 'latest'}]}
     if r['container_id']:
         container['id'] = r['container_id']
-    tokens_in, tokens_out = r['input_tokens'], r['output_tokens']
+    model = r['model_id'] or model_id()
+    total = {'input': r['input_tokens'], 'output': r['output_tokens'], 'cache_read': r['cache_read_tokens'],
+             'cache_write': r['cache_write_tokens'], 'cost_usd': float(r['cost_usd'] or 0)}
+    turn = {}
     reply_blocks, new_files, stop = [], [], None
+
+    def usage_cols():
+        return dict(input_tokens=total['input'], output_tokens=total['output'], cache_read_tokens=total['cache_read'],
+                    cache_write_tokens=total['cache_write'], cost_usd=total['cost_usd'])
     try:
         for i in range(MAX_CONTINUES):
             try:
                 resp = client().beta.messages.create(
-                    model=r['model_id'] or model_id(), max_tokens=MAX_TOKENS, betas=BETAS, system=r['system_prompt'],
+                    model=model, max_tokens=MAX_TOKENS, betas=BETAS, system=r['system_prompt'],
                     container=container, tools=[CODE_EXECUTION], messages=messages,
                     output_config={'effort': os.environ.get('PROPOSAL_CHAT_EFFORT') or 'high'}, timeout=600)
             except Exception as e:                                  # noqa: BLE001
@@ -317,12 +346,11 @@ def run_turn(chat_id: int) -> None:
             content = [b.to_dict() for b in resp.content]
             messages.append({'role': 'assistant', 'content': content})
             reply_blocks += content
-            tokens_in += resp.usage.input_tokens
-            tokens_out += resp.usage.output_tokens
+            used = usage_of(resp, model)
+            turn, total = _add(turn, used), _add(total, used)
             new_files += [f for f in _file_ids(content) if f not in seen and f not in new_files]
             stop = resp.stop_reason
-            _save(chat_id, messages=json.dumps(messages), container_id=container.get('id'), input_tokens=tokens_in,
-                  output_tokens=tokens_out, stage='Building the document' if new_files or i else 'Writing')
+            _save(chat_id, messages=json.dumps(messages), container_id=container.get('id'), **usage_cols(), stage='Building the document' if new_files or i else 'Writing')
             if stop != 'pause_turn':
                 break
 
@@ -345,10 +373,9 @@ def run_turn(chat_id: int) -> None:
 
         with storage._connect() as conn:
             display = json.loads(storage._execute(conn, "SELECT display FROM proposal_chat WHERE id = ?", (chat_id,)).fetchone()['display'])
-        display.append({'role': 'assistant', 'text': text or '…', 'proposals': stored})
+        display.append({'role': 'assistant', 'text': text or '…', 'proposals': stored, 'usage': turn})
         fields = dict(messages=json.dumps(messages), display=json.dumps(display), status='idle', stage='',
-                      container_id=container.get('id'), file_ids=json.dumps(sorted(seen)),
-                      input_tokens=tokens_in, output_tokens=tokens_out)
+                      container_id=container.get('id'), file_ids=json.dumps(sorted(seen)), **usage_cols())
         if state:
             fields['state'] = json.dumps(state)
             if state.get('client') and r['title'].startswith('Proposal'):
@@ -362,7 +389,7 @@ def run_turn(chat_id: int) -> None:
                     if any(w in type(e).__name__ + msg for w in ('RateLimit', 'Overloaded', 'Throttl'))
                     else f"The reply failed (reference {ref}). Send your message again.")
         _save(chat_id, messages=json.dumps(messages), status='failed', stage='', error=friendly,
-              container_id=container.get('id'), input_tokens=tokens_in, output_tokens=tokens_out)
+              container_id=container.get('id'), **usage_cols())
 
 
 def _find_files_by_name(filename: str, seen: set) -> list[str]:

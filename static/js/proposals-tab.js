@@ -44,11 +44,12 @@
     const chatNote = !ch.available && (ch.setup_problems || []).length
       ? `<p class="ax-caption">Proposal chat (the presales-proposal skill) is off: ${ch.setup_problems.map(esc).join(' ')}</p>` : '';
     const chats = (ch.chats || []).length ? `<h3 class="ax-h3">Conversations</h3><div class="ax-table-wrap"><table class="ax-table ax-table--list"><thead><tr>
-        <th>Proposal</th><th>Version</th><th>Progress</th><th>Updated</th></tr></thead><tbody>
+        <th>Proposal</th><th>Version</th><th>Progress</th><th class="r">Cost</th><th>Updated</th></tr></thead><tbody>
       ${ch.chats.map(c => `<tr data-pr="open-chat" data-id="${c.id}" tabindex="0"><td>${esc(c.title)}</td><td>v${c.version_no}</td>
         <td>${c.status === 'running' ? `<span class="ax-faint"><span class="ax-typing"><i></i><i></i><i></i></span> Working</span>`
           : c.status === 'failed' ? '<span class="ax-pr-bad">Last reply failed</span>'
           : esc(({ routing: 'Choosing the module', interview: 'Interview', playback: 'Waiting for go-ahead', generating: 'Building', delivered: 'Proposal ready', revising: 'Revising' })[c.state?.stage] || 'Started')}</td>
+        <td class="r"><div class="ax-two-line"><span>$${Number(c.usage?.cost_usd || 0).toFixed(2)}</span><span>${Math.round(((c.usage?.input || 0) + (c.usage?.output || 0) + (c.usage?.cache_read || 0) + (c.usage?.cache_write || 0)) / 1000).toLocaleString('en-US')}k tokens</span></div></td>
         <td><div class="ax-two-line"><span>${fmtDate(c.updated_at)}</span><span>${esc(c.created_by)}</span></div></td></tr>`).join('')}
       </tbody></table></div><h3 class="ax-h3">Documents</h3>` : '';
     if (S.unavailable) {

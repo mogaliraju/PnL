@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS proposal_chat (
   user_turns int NOT NULL DEFAULT 0,
   input_tokens int NOT NULL DEFAULT 0,
   output_tokens int NOT NULL DEFAULT 0,
+  cache_read_tokens int NOT NULL DEFAULT 0,
+  cache_write_tokens int NOT NULL DEFAULT 0,
+  cost_usd numeric(10, 4) NOT NULL DEFAULT 0,   -- token cost at list prices (proposal_chat.PRICES), excluding container time
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );

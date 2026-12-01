@@ -149,6 +149,10 @@ class TestProposalChat(ChatCase):
         cid = self.start(fake)
         chat = self.say(cid, 'go')
         self.assertEqual(len(fake.calls), 2)                          # resumed after pause_turn
+        self.assertEqual(fake.calls[0]['output_config'], {'effort': 'high'})
+        # two calls of 1,000 in and 200 out at Opus 5.5 prices ($4 and $20 per million) = $0.016
+        self.assertEqual(chat['usage'], {'input': 2000, 'output': 400, 'cache_read': 0, 'cache_write': 0, 'cost_usd': 0.016})
+        self.assertEqual(chat['messages'][-1]['usage']['cost_usd'], 0.016)
         self.assertEqual(len(chat['proposals']), 1)                   # the png is not a proposal
         checks = {c['id']: c['ok'] for c in chat['proposals'][0]['checks']}
         self.assertTrue(checks['prices'])
@@ -275,3 +279,11 @@ class TestSkillLibrary(ChatCase):
             s.update(user='viewer', role='user', name='Viewer')
         self.assertEqual(self.client.get('/api/proposal-skill').status_code, 403)
         self.assertEqual(self.client.post('/api/proposal-skill/publish').status_code, 403)
+
+
+def test_cost_includes_cache_tokens():
+    from pnl import proposal_chat
+    resp = NS(usage=NS(input_tokens=10_000, output_tokens=2_000, cache_read_input_tokens=50_000, cache_creation_input_tokens=8_000))
+    u = proposal_chat.usage_of(resp, 'claude-opus-5-5')
+    # 10k x $4 + 2k x $20 + 50k x $0.20 + 8k x $5, per million
+    assert u['cost_usd'] == round((40_000 + 40_000 + 10_000 + 40_000) / 1e6, 4)

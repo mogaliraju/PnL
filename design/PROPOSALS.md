@@ -260,6 +260,8 @@ The skill library (admins, Proposals tab > Proposal skill):
 - Publish (`proposal_skill_release`): uploads the skill files plus active samples (`references/samples/*.md`, an `INDEX.md` and a short section appended to SKILL.md) as a new skill version with the Skills API. The first publish creates the skill; later ones add versions. Chats pin the newest version when they start.
 - Replace: upload a skill folder as .zip (SKILL.md must keep `name: presales-proposal`). It becomes the base for later publishes. "Download skill files" exports the current base for editing.
 
+Cost: every turn records input, output, cache-read and cache-write tokens and prices them at Claude API list prices (`proposal_chat.PRICES`, USD per million: Opus 5.5 4 / 20 / 0.20 / 5). Each reply shows its tokens and cost, the chat header shows the running total, and the conversations list has a Cost column. Code execution container time is billed separately by Anthropic and is not included.
+
 Env: `ANTHROPIC_API_KEY` (required), `PROPOSAL_CHAT_MODEL` (default `claude-opus-5-5`), `PROPOSAL_CHAT_EFFORT` (default `high`), `PROPOSAL_SKILL_ID` / `PROPOSAL_SKILL_VERSION` (only to use a skill uploaded outside the app). Limits: 10 new chats an hour per person, 40 messages per chat.
 
 Data: chats, uploads and samples are processed by Anthropic; uploaded files stay in the Claude API Files store of the key's workspace.

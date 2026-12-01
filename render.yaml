@@ -25,6 +25,11 @@ services:
         sync: false          # Claude Console API key
       - key: ANTHROPIC_MODEL_ID
         value: claude-opus-5-5
+      # Proposal chat (presales-proposal skill): Opus 5.5 at high effort
+      - key: PROPOSAL_CHAT_MODEL
+        value: claude-opus-5-5
+      - key: PROPOSAL_CHAT_EFFORT
+        value: high
       - key: AWS_BEARER_TOKEN_BEDROCK
         sync: false          # Bedrock API key
       - key: AWS_REGION

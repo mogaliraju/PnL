@@ -10,6 +10,10 @@
     delivered: 'Proposal ready', revising: 'Revising' };
   const MODULE = { dataeng: 'Data Engineering', ai: 'AI', hybrid: 'Data and AI', unknown: '' };
   const PRICE_CHECKS = ['prices', 'contract_value'];
+  const num = n => Number(n || 0).toLocaleString('en-US');
+  const usd = n => '$' + Number(n || 0).toFixed(Number(n || 0) < 1 ? 3 : 2);
+  const tokens = u => (u.input || 0) + (u.output || 0) + (u.cache_read || 0) + (u.cache_write || 0);
+  const usageLine = u => u ? `${num(tokens(u))} tokens (${num(u.input)} in, ${num(u.output)} out, ${num(u.cache_read)} cache read, ${num(u.cache_write)} cache write) · ${usd(u.cost_usd)}` : '';
 
   // ── chat window ───────────────────────────────────────────────────────
   function openChat({ pid, chatId = null, versions = [], isAdmin = false, onChange = () => {} }) {
@@ -65,7 +69,8 @@
         return;
       }
       $('#pc-title').textContent = c.title || 'Proposal';
-      $('[data-pc-sub]').textContent = `PnL version ${c.version_no} · ${c.created_by}${c.skill_version ? ' · skill ' + c.skill_version.slice(0, 12) : ''}`;
+      const u = c.usage || {};
+      $('[data-pc-sub]').innerHTML = `PnL version ${c.version_no} · ${esc(c.created_by)} · <b title="${esc(usageLine(u))}">${usd(u.cost_usd)}</b> and ${num(tokens(u))} tokens so far`;
       const st = c.state;
       const prog = $('[data-pc-progress]');
       if (st) {
@@ -78,7 +83,8 @@
       }
       log.innerHTML = (c.messages || []).map(m => m.role === 'user'
         ? `<div class="ax-msg ax-msg--user">${esc(m.text)}${m.file ? `<div class="ax-pc-att">${icon('upload')} ${esc(m.file.name)} · ${m.file.kind === 'sample' ? 'sample proposal' : 'client material'}${m.file.saved_to_library ? ' · added to the sample library' : ''}${m.file.library_error ? ' · not added: ' + esc(m.file.library_error) : ''}</div>` : ''}</div>`
-        : `<div class="ax-msg ax-msg--assistant"><div class="ax-msg-body">${md(m.text || '')}${(m.proposals || []).map(proposalCard).join('')}</div></div>`).join('')
+        : `<div class="ax-msg ax-msg--assistant"><div class="ax-msg-body">${md(m.text || '')}${(m.proposals || []).map(proposalCard).join('')}</div>
+            ${m.usage ? `<div class="ax-caption ax-pc-usage">This reply: ${esc(usageLine(m.usage))}</div>` : ''}</div>`).join('')
         + (c.status === 'running' ? `<div class="ax-msg ax-msg--assistant"><div class="ax-msg-body"><span class="ax-faint"><span class="ax-typing"><i></i><i></i><i></i></span> ${esc(c.stage || 'Working')}. Building a document can take a few minutes.</span></div></div>` : '')
         + (c.status === 'failed' ? `<div class="ax-banner ax-banner--warn" role="alert">${icon('alert')}<span>${esc(c.error || 'The reply failed.')}</span></div>` : '');
       log.scrollTop = log.scrollHeight;
