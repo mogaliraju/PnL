@@ -73,6 +73,7 @@
     }
     return out.join('');
   }
+  window.axMarkdown = md;                  // also used by the proposal chat
 
   function context() {
     const ws = window.axWorkspace;

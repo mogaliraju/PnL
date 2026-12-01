@@ -241,3 +241,25 @@ Other notes:
 - "Try again" on a failed row reopens the form filled with the earlier answers, including the uploaded BRD text.
 - `PNL_PROPOSALS_FAKE=1` uses the bundled sample content (refused in production). Tests use a scripted fake Bedrock client and build real Word files with Node.
 - Data residency: Opus and Sonnet are reached through the global cross-Region profile, so BRD text may be processed outside India.
+
+---
+
+## 11. Proposal chat with the presales-proposal skill (1 Dec 2026)
+
+The `presales-proposal` skill (`proposals/presales-proposal/`, a copy of the team's Claude skill) replaces the one-shot form as the main way to write a proposal. It covers Data Engineering, AI and hybrid engagements. The form (section 1 to 10, Bedrock) stays available as "Use the form".
+
+How it works:
+- A chat belongs to one saved PnL version (`proposal_chat`, migration 0008). Each turn calls Claude Opus 5.5 on the Claude API (`ANTHROPIC_API_KEY`) with the skill loaded in a code execution container (`container.skills`, tool `code_execution_20260521`, beta `code-execution-2025-08-25`). The container id is kept so files survive between turns; `pause_turn` is resumed up to 12 times. Turns run in the proposal thread pool and the browser polls.
+- The system prompt gives the skill the client, the PnL duration and team, and the one-time cost lines and contract value from `pnl/proposal_commercials.py` (engine). It must use exactly those figures or write none ("to follow").
+- The skill builds the .docx in the container. The app downloads every .docx file the code execution results name, runs `proposal_checks.run_docx_checks` (every price is a PnL figure or a whole percent of the contract value, the contract value is present, client named, no placeholders or [TBC] items, one brand, no long dashes) and stores it as a `proposal` row with `chat_id`. A document whose prices fail asks for confirmation before download.
+- Uploads go to the Files API and into the container (`container_upload`), marked as client material or a sample proposal.
+- The skill's `proposal_state` block drives the progress line and is stripped from the reply.
+
+The skill library (admins, Proposals tab > Proposal skill):
+- Sample proposals (`proposal_skill_sample`): uploaded Word, PDF or text, kept as text, switched off rather than removed. Admins can also save a sample attached in a chat.
+- Publish (`proposal_skill_release`): uploads the skill files plus active samples (`references/samples/*.md`, an `INDEX.md` and a short section appended to SKILL.md) as a new skill version with the Skills API. The first publish creates the skill; later ones add versions. Chats pin the newest version when they start.
+- Replace: upload a skill folder as .zip (SKILL.md must keep `name: presales-proposal`). It becomes the base for later publishes. "Download skill files" exports the current base for editing.
+
+Env: `ANTHROPIC_API_KEY` (required), `PROPOSAL_CHAT_MODEL` (default `claude-opus-5-5`), `PROPOSAL_CHAT_EFFORT` (default `high`), `PROPOSAL_SKILL_ID` / `PROPOSAL_SKILL_VERSION` (only to use a skill uploaded outside the app). Limits: 10 new chats an hour per person, 40 messages per chat.
+
+Data: chats, uploads and samples are processed by Anthropic; uploaded files stay in the Claude API Files store of the key's workspace.

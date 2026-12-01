@@ -117,3 +117,86 @@ def summary(checks: list[dict]) -> dict:
 
 def dumps(checks) -> str:
     return json.dumps(checks)
+
+
+# ── checks for a Word file the presales-proposal skill built (proposal chat) ──
+# Here the model wrote the whole document, prices included, so the checks read the document itself.
+
+AMOUNT = re.compile(r'(?:USD|US\$|\$)\s?(\d[\d,]*(?:\.\d+)?)\s?(k|K|M|mn|million)?\b|(\d[\d,]*(?:\.\d+)?)\s?(k|K|M|mn|million)?\s?USD\b')
+TBC = re.compile(r'\[\s*TBC[^\]]*\]', re.I)
+
+
+def docx_text(data: bytes) -> str:
+    import io
+    import docx
+    d = docx.Document(io.BytesIO(data))
+    parts = [p.text for p in d.paragraphs]
+    for t in d.tables:
+        for row in t.rows:
+            parts.append(' | '.join(c.text for c in row.cells))
+    for s in d.sections:
+        for p in list(s.header.paragraphs) + list(s.footer.paragraphs):
+            parts.append(p.text)
+    return '\n'.join(parts)
+
+
+def amounts_in(text: str) -> list[tuple[str, float]]:
+    out = []
+    for m in AMOUNT.finditer(text):
+        num, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        try:
+            v = float(num.replace(',', ''))
+        except ValueError:
+            continue
+        mult = {'k': 1e3, 'K': 1e3, 'M': 1e6, 'mn': 1e6, 'million': 1e6}.get(unit or '', 1)
+        out.append((m.group(0).strip(), v * mult))
+    return out
+
+
+def allowed_amounts(commercials: dict) -> list[float]:
+    """Every amount the PnL supports: the lines, the contract value, whole-percent shares of it
+    (payment milestones), funding and managed services."""
+    cv = round(commercials.get('contract_value') or 0)
+    ok = [float(cv)] + [float(i['amount']) for i in commercials.get('otc_items', [])]
+    ok += [round(cv * p / 100) for p in range(1, 101)]
+    for f in commercials.get('funding') or []:
+        ok += [float(f['amount']), float(cv - f['amount'])]
+    ms = commercials.get('managed_services') or {}
+    if ms.get('monthly'):
+        ok += [float(ms['monthly']), float(ms['monthly'] * (ms.get('months') or 0))]
+    return ok
+
+
+def run_docx_checks(data: bytes, commercials: dict, *, brand: str, client: str) -> list[dict]:
+    text = docx_text(data)
+    results = []
+    found = amounts_in(text)
+    allowed = allowed_amounts(commercials)
+    # Ignore tiny numbers that are not prices (for example "USD 1" in a sentence about currency).
+    unknown = sorted({raw for raw, v in found if v >= 100 and not any(abs(v - a) <= 1 for a in allowed)})
+    results.append(_check('prices', 'Every price comes from the PnL version', not unknown,
+                          ('Not in the PnL: ' + ', '.join(unknown[:6])) if unknown else
+                          ('' if found else 'No prices in the document (commercials to follow).')))
+    if found:
+        cv = round(commercials.get('contract_value') or 0)
+        has_cv = any(abs(v - cv) <= 1 for _, v in found)
+        results.append(_check('contract_value', 'Contract value matches the PnL', has_cv,
+                              '' if has_cv else f'The PnL contract value {cv:,} USD is not in the document.'))
+    results.append(_check('client_named', 'Names the client', client and client.lower() in text.lower(),
+                          '' if client and client.lower() in text.lower() else f'"{client}" not found.'))
+    ph = sorted({m.group(0) for m in PLACEHOLDER.finditer(text)})[:5]
+    results.append(_check('placeholders', 'No placeholders left in', not ph, 'Found: ' + ', '.join(ph) if ph else ''))
+    tbc = TBC.findall(text)
+    results.append(_check('tbc', 'No open [TBC] items', not tbc,
+                          f'{len(tbc)} item(s) to confirm before sending.' if tbc else ''))
+    other = OTHER_BRAND.get(brand) and OTHER_BRAND[brand].search(text)
+    results.append(_check('brand', 'Only the chosen brand is mentioned', not other,
+                          f'Mentions {other.group(0)}.' if other else ''))
+    d = len(DASHES.findall(text))
+    results.append(_check('style', 'House style (no long dashes)', d == 0, f'{d} long dash(es).' if d else ''))
+    return results
+
+
+def detect_brand(data: bytes) -> str:
+    text = docx_text(data)
+    return 'cloud4c' if len(OTHER_BRAND['automatonsx'].findall(text)) > len(OTHER_BRAND['cloud4c'].findall(text)) else 'automatonsx'

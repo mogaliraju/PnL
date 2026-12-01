@@ -9,7 +9,7 @@
   const TECH = ['Microsoft Fabric', 'OneLake', 'Power BI', 'Microsoft Purview', 'Azure Databricks', 'Azure Synapse', 'Azure Data Factory'];
   const INVENTORY = [['pipelines', 'Pipelines'], ['notebooks', 'Notebooks'], ['tables', 'Tables or objects'],
     ['stored_procedures', 'Stored procedures'], ['reports_datasets', 'Reports or datasets'], ['linked_services', 'Linked services']];
-  const S = { pid: null, rows: [], timer: null, unavailable: null, defaults: null, open: new Set() };
+  const S = { pid: null, rows: [], timer: null, unavailable: null, defaults: null, open: new Set(), chats: null };
 
   const fmtDate = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
   const pill = st => {
@@ -24,6 +24,8 @@
       const r = await fetch(`/api/projects/${encodeURIComponent(S.pid)}/proposals`);
       if (r.status === 503) { S.unavailable = await window.axUI.errorMessage(r); S.rows = []; }
       else if (r.ok) { const j = await r.json(); S.unavailable = null; S.rows = j.proposals || []; S.problems = j.setup_problems || []; }
+      const c = await fetch(`/api/projects/${encodeURIComponent(S.pid)}/proposal-chats`);
+      if (c.ok) S.chats = await c.json();
     } catch { /* keep what we have */ }
     paint();
     clearTimeout(S.timer);
@@ -33,19 +35,32 @@
   function paint() {
     const el = document.getElementById('ax-proposals');
     if (!el) { clearTimeout(S.timer); return; }
+    const ch = S.chats || { chats: [], available: false, setup_problems: [] };
     const head = `<div class="ax-section-head"><div style="flex:1"><h2 class="ax-h2">Proposals</h2>
-        <p>Branded Word proposals written from a saved version. The commercials come from the PnL; the model writes the scope and approach.</p></div>
-        <button type="button" class="ax-btn ax-btn--primary" data-pr="new" ${S.unavailable ? 'disabled' : ''}>${icon('plus')}Generate proposal</button></div>`;
+        <p>Branded Word proposals for Data Engineering, AI or both, from a saved version. Prices always come from the PnL.</p></div>
+        ${ch.is_admin ? `<button type="button" class="ax-btn" data-pr="skill">${icon('gear')}Proposal skill</button>` : ''}
+        <button type="button" class="ax-btn${ch.available ? '' : ' ax-btn--primary'}" data-pr="new" ${S.unavailable ? 'disabled' : ''}>${ch.available ? 'Use the form' : icon('plus') + 'Generate proposal'}</button>
+        ${ch.available ? `<button type="button" class="ax-btn ax-btn--primary" data-pr="chat">${icon('spark')}New proposal chat</button>` : ''}</div>`;
+    const chatNote = !ch.available && (ch.setup_problems || []).length
+      ? `<p class="ax-caption">Proposal chat (the presales-proposal skill) is off: ${ch.setup_problems.map(esc).join(' ')}</p>` : '';
+    const chats = (ch.chats || []).length ? `<h3 class="ax-h3">Conversations</h3><div class="ax-table-wrap"><table class="ax-table ax-table--list"><thead><tr>
+        <th>Proposal</th><th>Version</th><th>Progress</th><th>Updated</th></tr></thead><tbody>
+      ${ch.chats.map(c => `<tr data-pr="open-chat" data-id="${c.id}" tabindex="0"><td>${esc(c.title)}</td><td>v${c.version_no}</td>
+        <td>${c.status === 'running' ? `<span class="ax-faint"><span class="ax-typing"><i></i><i></i><i></i></span> Working</span>`
+          : c.status === 'failed' ? '<span class="ax-pr-bad">Last reply failed</span>'
+          : esc(({ routing: 'Choosing the module', interview: 'Interview', playback: 'Waiting for go-ahead', generating: 'Building', delivered: 'Proposal ready', revising: 'Revising' })[c.state?.stage] || 'Started')}</td>
+        <td><div class="ax-two-line"><span>${fmtDate(c.updated_at)}</span><span>${esc(c.created_by)}</span></div></td></tr>`).join('')}
+      </tbody></table></div><h3 class="ax-h3">Documents</h3>` : '';
     if (S.unavailable) {
-      el.innerHTML = head + `<div class="ax-empty"><b>Proposal generation isn't set up on this server yet</b>${esc(S.unavailable)}</div>`;
+      el.innerHTML = head + chatNote + `<div class="ax-empty"><b>Proposal generation isn't set up on this server yet</b>${esc(S.unavailable)}</div>`;
       return;
     }
     const setup = (S.problems || []).length ? `<div class="ax-banner ax-banner--warn" role="status">${icon('alert')}<span><b>Generation isn't fully set up on this server.</b> ${S.problems.map(esc).join(' ')}</span></div>` : '';
     if (!S.rows.length) {
-      el.innerHTML = head + setup + `<div class="ax-empty"><b>No proposals yet</b>Generate one from a saved version. It takes a minute or two.</div>`;
+      el.innerHTML = head + chatNote + setup + chats + `<div class="ax-empty"><b>No proposals yet</b>Generate one from a saved version. It takes a minute or two.</div>`;
       return;
     }
-    el.innerHTML = head + setup + `<div class="ax-table-wrap"><table class="ax-table"><thead><tr>
+    el.innerHTML = head + chatNote + setup + chats + `<div class="ax-table-wrap"><table class="ax-table"><thead><tr>
         <th>Version</th><th>Brand</th><th>Engagement</th><th>Status</th><th>Created</th><th><span class="ax-sr">Actions</span></th></tr></thead><tbody>
       ${S.rows.map(p => {
         const q = p.open_questions || [];
@@ -311,6 +326,18 @@
     (form.querySelector('[data-brand]')).focus();
   }
 
+  async function openChat(chatId) {
+    let d;
+    try { d = S.defaults || (S.defaults = await defaults()); } catch (e) { window.axUI.toast(e.message, { error: true }); return; }
+    if (!chatId && !d.versions.length) { window.axUI.toast('Save a version of this project first. Proposals are priced from a saved version.', { error: true }); return; }
+    window.axProposalChat.open({ pid: S.pid, chatId, versions: d.versions, isAdmin: !!(S.chats && S.chats.is_admin), onChange: load });
+  }
+
+  document.addEventListener('keydown', e => {
+    const t = e.target.closest && e.target.closest('[data-pr="open-chat"]');
+    if (t && (e.key === 'Enter' || e.key === ' ') && t.closest('#ax-proposals')) { e.preventDefault(); openChat(+t.dataset.id); }
+  });
+
   async function retry(id) {
     const r = await fetch(`/api/proposals/${id}/intake`);
     if (!r.ok) { window.axUI.toast(await window.axUI.errorMessage(r), { error: true }); return; }
@@ -321,6 +348,8 @@
     const t = e.target.closest('[data-pr]');
     if (!t || !t.closest('#ax-proposals')) return;
     if (t.dataset.pr === 'new') openForm();
+    if (t.dataset.pr === 'chat' || t.dataset.pr === 'open-chat') openChat(t.dataset.pr === 'open-chat' ? +t.dataset.id : null);
+    if (t.dataset.pr === 'skill') window.axProposalChat.openSkill();
     if (t.dataset.pr === 'retry') retry(+t.dataset.id);
     if (t.dataset.pr === 'questions') { const id = +t.dataset.id; S.open.has(id) ? S.open.delete(id) : S.open.add(id); paint(); }
   });

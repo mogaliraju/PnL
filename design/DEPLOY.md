@@ -67,6 +67,12 @@ In the Render dashboard for `pnl-automatonsx`, Environment:
 
 Start command (also in `render.yaml`): `gunicorn --worker-class gthread --threads 8 --timeout 120 app:app`.
 
+## 4b. Proposal chat (presales-proposal skill)
+
+1. Apply migration 0008 to production with the step 3 commands (it adds the chat, sample and skill release tables and one nullable column).
+2. Make sure `ANTHROPIC_API_KEY` is set (step 2.0).
+3. After the deploy, sign in as an admin, open any saved project > Proposals > **Proposal skill**, add sample proposals if you have them and press **Publish**. New proposal chats use the published version.
+
 ## 5. Deploy
 
 Merge `redesign-2026` into `master` (a pull request is recommended) and let Render deploy. Then:
