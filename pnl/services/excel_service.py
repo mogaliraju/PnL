@@ -242,6 +242,12 @@ def build_workbook(data: dict, costs: dict) -> openpyxl.Workbook:
     for col, (h, bg, fc) in enumerate(zip(sheet2_hdrs, hdr_bgs, hdr_colors), 1):
         _cell(wc, 1, col, h, bold=True, size=10, color=fc, bg=bg, h_align='center')
 
+    # Phase column only when the plan has phases (commercials assistant); other exports keep the template layout.
+    has_phase = any(isinstance(r, dict) and str(r.get('phase') or '').strip() for r in resources)
+    if has_phase:
+        wc.column_dimensions['G'].width = 22
+        _cell(wc, 1, 7, 'Phase', bold=True, size=10, color=AX_WHITE, bg=AX_MED, h_align='center')
+
     # ── Resource rows ──────────────────────────────────────────
     total_h = total_c = 0
     for ri, res in enumerate(resources):
@@ -259,6 +265,8 @@ def build_workbook(data: dict, costs: dict) -> openpyxl.Workbook:
         _cell(wc, row, 4, hours,             size=10, bg=row_bg, h_align='center')
         _cell(wc, row, 5, rate,              size=10, bg=row_bg, num_fmt='#,##0.00', h_align='right')
         _cell(wc, row, 6, round(cost, 2),    size=10, bg=row_bg, num_fmt='#,##0.00', h_align='right')
+        if has_phase:
+            _cell(wc, row, 7, str(res.get('phase') or ''), size=10, bg=row_bg)
 
     for oi, item in enumerate(one_time_costs):
         amount = float(item.get('amount') or 0)

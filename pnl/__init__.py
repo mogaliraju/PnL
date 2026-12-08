@@ -14,7 +14,7 @@ def create_app() -> Flask:
     from pnl import ui
     ui.register(app)
 
-    from pnl.routes import auth, main, projects, export, import_excel, funnel, bookings, rates, workspace, assistant, proposals
+    from pnl.routes import auth, main, projects, export, import_excel, funnel, bookings, rates, workspace, assistant, proposals, commercials
     app.register_blueprint(auth.bp)
     app.register_blueprint(main.bp)
     app.register_blueprint(projects.bp)
@@ -26,6 +26,7 @@ def create_app() -> Flask:
     app.register_blueprint(workspace.bp)
     app.register_blueprint(assistant.bp)
     app.register_blueprint(proposals.bp)
+    app.register_blueprint(commercials.bp)
 
     @app.errorhandler(Exception)
     def handle_api_error(err):

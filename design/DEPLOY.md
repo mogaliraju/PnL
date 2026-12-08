@@ -73,6 +73,12 @@ Start command (also in `render.yaml`): `gunicorn --worker-class gthread --thread
 2. Make sure `ANTHROPIC_API_KEY` is set (step 2.0).
 3. After the deploy, sign in as an admin, open any saved project > Proposals > **Proposal skill**, add sample proposals if you have them and press **Publish**. New proposal chats use the published version.
 
+## 4c. Commercials assistant (design/COMMERCIALS_ASSISTANT.md)
+
+1. Apply migration 0009 with the step 3 commands. It only creates the `commercials_chat` table and two indexes; no existing table or row changes. Code deployed before the migration shows "needs database migration 0009" in the assistant and everything else works as before.
+2. Needs `ANTHROPIC_API_KEY` (step 2.0). Optional: `COMMERCIALS_MODEL` (default `claude-opus-5-5`), `COMMERCIALS_EFFORT` (default `high`).
+3. After the deploy: open a saved project, Resources > **Draft from proposal**, upload a short proposal, answer the questions, check the draft, apply it and **close without saving** (or Save version on a test project only).
+
 ## 5. Deploy
 
 Merge `redesign-2026` into `master` (a pull request is recommended) and let Render deploy. Then:
