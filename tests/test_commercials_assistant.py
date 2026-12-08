@@ -219,3 +219,83 @@ class TestCommercialsAssistant(Case):
             self.assertEqual([p['name'] for p in c['draft']['phases']], ['Discover', 'Build', 'Hypercare'])
         finally:
             os.environ.pop('PNL_COMMERCIALS_FAKE', None)
+
+
+PROJECT = {'_meta': {'id': 'pa1', 'name': 'Data Lake + AI'},
+           'project': {'customer': 'Pathology Asia', 'status': 'Draft', 'discount_pct': 0},
+           'resources': [{'group': 'Data', 'role': 'Data engineer', 'level': 'L2', 'hours': 1000}],
+           'rate_card': RATE_CARD, 'cloud4c_margin': 0.30, 'ax_margin': 0.20, 'calc_mode': 'v2'}
+
+
+def docx_bytes(*paras):
+    import io
+    import docx
+    d = docx.Document()
+    for p in paras:
+        d.add_paragraph(p)
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
+
+
+class TestUploadedProposals(Case):
+    def setUp(self):
+        super().setUp()
+        self.storage.save_project_record('pa1', PROJECT)
+        self.storage.save_project_version('pa1', 'v1', PROJECT)
+        from pnl import engine
+        self.cv = round(float(engine.calculate(PROJECT).contract_value))      # 30000 / 0.5 = 60,000
+
+    def up(self, name, data, status=201, **form):
+        import io
+        r = self.client.post('/api/projects/pa1/proposals/upload', data={'file': (io.BytesIO(data), name), 'version_no': '1', **form},
+                             content_type='multipart/form-data')
+        self.assertEqual(r.status_code, status, r.data)
+        return r.get_json()
+
+    def test_word_upload_is_kept_and_checked_against_the_pnl(self):
+        self.assertEqual(self.cv, 60000)
+        pid = self.up('Pathology Asia proposal.docx', docx_bytes('AutomatonsX proposal for Pathology Asia.',
+                                                                 'Total contract value: USD 60,000.'))['proposal_id']
+        rows = self.client.get('/api/projects/pa1/proposals').get_json()['proposals']
+        p = next(x for x in rows if x['id'] == pid)
+        self.assertEqual((p['status'], p['engagement_type'], p['brand'], p['version_no']), ('ready', 'uploaded', 'automatonsx', 1))
+        ok = {c['id']: c['ok'] for c in p['checks']}
+        self.assertTrue(ok['prices'] and ok['contract_value'] and ok['client_named'])
+        self.assertNotIn('style', ok)                                  # house style is only for documents the app writes
+        d = self.client.get(f'/api/proposals/{pid}/download')
+        self.assertEqual(d.status_code, 200)
+        self.assertIn('wordprocessingml', d.headers['Content-Type'])
+
+    def test_wrong_prices_are_flagged_and_bad_files_refused(self):
+        pid = self.up('old.docx', docx_bytes('Cloud4C offer for Pathology Asia. Total USD 75,500.'))['proposal_id']
+        p = next(x for x in self.client.get('/api/projects/pa1/proposals').get_json()['proposals'] if x['id'] == pid)
+        self.assertEqual(p['brand'], 'cloud4c')
+        self.assertFalse({c['id']: c['ok'] for c in p['checks']}['prices'])
+        self.assertIn('error', self.up('deck.pptx', b'x', status=400))
+        self.assertIn('not saved', self.client.post('/api/projects/pa1/proposals/upload', data={
+            'file': (__import__('io').BytesIO(b'%PDF'), 'a.pdf'), 'version_no': '9'}, content_type='multipart/form-data').get_json()['error'])
+
+    def test_pdf_upload_downloads_as_pdf(self):
+        import io
+        from pypdf import PdfWriter
+        w, buf = PdfWriter(), io.BytesIO()
+        w.add_blank_page(width=200, height=200)
+        w.write(buf)
+        pid = self.up('scan.pdf', buf.getvalue(), brand='automatonsx')['proposal_id']
+        d = self.client.get(f'/api/proposals/{pid}/download')
+        self.assertEqual(d.headers['Content-Type'], 'application/pdf')
+
+    def test_commercials_assistant_reads_a_kept_proposal(self):
+        pid = self.up('scope.docx', docx_bytes('Phase 1 Discovery for one month, then Build for three months with two data engineers.',
+                                               'Pathology Asia, USD 60,000.'))['proposal_id']
+        fake = FakeClaude(resp(text('Got it.')))
+        self.ca.set_client(fake)
+        r = self.client.post('/api/commercials-chats', data={'snapshot': json.dumps(PROJECT), 'project_id': 'pa1', 'proposal_id': str(pid)},
+                             content_type='multipart/form-data')
+        self.assertEqual(r.status_code, 201, r.data)
+        doc = fake.calls[0]['messages'][0]['content'][0]
+        self.assertIn('Build for three months', doc['source']['data'])
+        other = self.client.post('/api/commercials-chats', data={'snapshot': json.dumps(PROJECT), 'project_id': 'someone-else',
+                                                                 'proposal_id': str(pid)}, content_type='multipart/form-data')
+        self.assertEqual(other.status_code, 400)

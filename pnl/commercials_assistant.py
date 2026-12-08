@@ -448,9 +448,17 @@ def _source_block(name: str, data: bytes) -> dict:
 
 
 def create(username: str, snapshot: dict, project_id: str | None, text: str,
-           upload: tuple[str, bytes] | None) -> int:
-    """Start a chat from the workspace's current (possibly unsaved) project and run the first turn."""
+           upload: tuple[str, bytes] | None, proposal_id: int | None = None) -> int:
+    """Start a chat from the workspace's current (possibly unsaved) project and run the first turn.
+    proposal_id reads a proposal already kept in the project's Proposals tab instead of an upload."""
     _require()
+    if proposal_id and not upload:
+        from pnl import proposals_service
+        p = proposals_service.get(proposal_id)
+        got = proposals_service.download(proposal_id) if p and p['project_id'] == project_id else None
+        if not got:
+            raise AssistantError('That proposal is not available for this project.')
+        upload = (got[1], got[0])
     if setup_problems():
         raise Unavailable(' '.join(setup_problems()))
     text = (text or '').strip()
