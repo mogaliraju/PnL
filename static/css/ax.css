@@ -647,3 +647,7 @@ textarea.ax-input { height: auto; padding: 8px 10px; resize: vertical; }
 :root[data-rail="unpinned"] .ax-rail:not(:hover):not(:has(:focus-visible, .show)) .ax-me-btn { justify-content: center; padding: 8px 0; }
 :root[data-rail="unpinned"] .ax-rail:hover, :root[data-rail="unpinned"] .ax-rail:has(:focus-visible, .show) { width: 236px; box-shadow: var(--shadow-pop); }
 @media (max-width: 860px) { .ax-rail-pin { display: none; } :root[data-rail="unpinned"] .ax-rail { width: auto; } }
+/* Phase group headers in the Resources tab: name, timing and actions */
+.ax-phase-h { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; }
+.ax-phase-acts { display: inline-flex; gap: 2px; margin-left: auto; }
+.ax-res-table .ax-group-row td { white-space: normal; }

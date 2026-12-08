@@ -957,6 +957,17 @@ def list_project_versions(pid: str) -> list[dict]:
     return result
 
 
+def load_latest_project_version(pid: str) -> tuple[str, dict] | None:
+    """(vid, payload) of the newest saved version, in the same order as list_project_versions."""
+    _ensure_db()
+    with _connect() as conn:
+        row = _execute(conn, "SELECT vid, payload FROM project_versions WHERE pid = ? ORDER BY saved_at DESC, vid DESC LIMIT 1",
+                       (pid,)).fetchone()
+    if not row:
+        return None
+    return row['vid'], _json_loads(row['payload'], {})
+
+
 def load_project_version(pid: str, vid: str) -> dict | None:
     _ensure_db()
     with _connect() as conn:

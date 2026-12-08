@@ -79,11 +79,13 @@
     return e.rate != null ? e.rate : null;
   }
   const ratedLevels = cat => (W.p.rate_card || []).map(e => e.level).filter(l => rateFor(l, cat) != null);
-  function defaultLine() {
+  function defaultLine(phase = '') {
     const c = W.cat.find(x => x.active && x.roles.some(r => r.active)) || W.cat[0] || { name: '', roles: [] };
     const role = c.roles.find(r => r.active) || c.roles[0] || { name: '', level: '' };
     const levels = ratedLevels(c.name);
-    return { group: c.name, role: role.name, role_id: role.id, level: levels.includes(role.level) ? role.level : (levels[0] || ''), hours: 0 };
+    const line = { group: c.name, role: role.name, role_id: role.id, level: levels.includes(role.level) ? role.level : (levels[0] || ''), hours: 0 };
+    if (phase) line.phase = phase;
+    return line;
   }
 
   // ── load ──────────────────────────────────────────────────────────────
@@ -347,7 +349,7 @@
     W.p.resources.forEach(r => { const n = (r.phase || '').trim(); if (n && !names.includes(n)) names.push(n); });
     return names;
   }
-  const grouped = () => W.p.resources.some(r => (r.phase || '').trim());
+  const grouped = () => (W.p.phases || []).length > 0 || W.p.resources.some(r => (r.phase || '').trim());
   // Resource table columns. By default they share the panel width; drag a header edge to set pixel widths
   // (kept per browser), double-click an edge to go back to the default.
   const RES_COLS = [['Phase', '12%'], ['Category', '17%'], ['Role', '22%'], ['Level', '14%'], ['Hours', '9%'], ['Rate', '8%'], ['Cost', '11%'], ['', '44px']];
@@ -386,13 +388,16 @@
     if (grouped()) {
       const phases = W.p.phases || [];
       const groups = [...phaseOrder(), ''].map(name => ({ name, items: W.p.resources.map((r, i) => ({ r, i })).filter(o => (o.r.phase || '').trim() === name) }))
-        .filter(g => g.items.length);
+        .filter(g => g.items.length || g.name);                       // a new phase shows even before it has lines
       rows = groups.map((g, gi) => {
         const ph = phases.find(p => p.name === g.name);
         const when = ph && ph.duration_months ? `Month ${+ph.start_month}${ph.duration_months > 1 ? `–${+ph.start_month + +ph.duration_months - 1}` : ''}` : '';
-        return `<tr class="ax-group-row"><td colspan="4"><b>${esc(g.name || 'No phase')}</b>${when ? ` <span class="ax-caption">· ${when}</span>` : ''}</td>
+        return `<tr class="ax-group-row"><td colspan="4"><div class="ax-phase-h"><b>${esc(g.name || 'No phase')}</b>${when ? `<span class="ax-caption">${when}</span>` : ''}
+            <span class="ax-phase-acts"><button type="button" class="ax-btn ax-btn--ghost ax-btn--small" data-phase-add="${esc(g.name)}" aria-label="Add a resource to ${esc(g.name || 'lines without a phase')}">${icon('plus')}Resource</button>
+            ${g.name ? `<button type="button" class="ax-btn ax-btn--ghost ax-btn--small" data-phase-edit="${esc(g.name)}" aria-label="Rename or change timing of ${esc(g.name)}">Edit phase</button>` : ''}</span></div></td>
           <td class="r num" data-phase-hours="${gi}"></td><td></td><td class="r num" data-phase-cost="${gi}"></td><td></td></tr>`
-          + g.items.map(o => rowHtml(o.r, o.i)).join('');
+          + (g.items.length ? g.items.map(o => rowHtml(o.r, o.i)).join('')
+            : `<tr><td colspan="8" class="ax-faint" style="padding:10px 20px">No resources in this phase yet.</td></tr>`);
       }).join('');
       W.phaseGroups = groups.map(g => g.items.map(o => o.i));
     } else {
@@ -406,7 +411,7 @@
         <p>Pick a role and level. The hourly rate comes from ${pinned} and can't be typed over.</p></div>
         <button type="button" class="ax-btn" data-act="draftproposal" ${window.axCommercials ? '' : 'hidden'}>${icon('spark')}Draft from proposal</button></div>
       <datalist id="ax-phase-list">${phaseOrder().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-      ${W.p.resources.length ? `<div class="ax-table-wrap"><table class="ax-table ax-res-table" style="width:${widths ? `max(100%, ${widths.reduce((a, b) => a + parseInt(b, 10), 0)}px)` : '100%'}">
+      ${W.p.resources.length || grouped() ? `<div class="ax-table-wrap"><table class="ax-table ax-res-table" style="width:${widths ? `max(100%, ${widths.reduce((a, b) => a + parseInt(b, 10), 0)}px)` : '100%'}">
         <colgroup>${(widths || RES_COLS.map(c => c[1])).map((w, i) => `<col data-col="${i}" style="width:${w}">`).join('')}</colgroup>
         <thead><tr>${RES_COLS.map(([l], i) => `<th class="${i >= 4 && i <= 6 ? 'r' : ''}">${l || '<span class="ax-sr">Remove</span>'}${i < RES_COLS.length - 1
           ? `<span class="ax-col-rs" data-rs="${i}" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Resize ${l} column. Use the left and right arrow keys." title="Drag to make the column wider or narrower. Double-click to reset."></span>` : ''}</th>`).join('')}</tr></thead>
@@ -414,7 +419,8 @@
         <tfoot><tr><td colspan="4">Total</td><td class="r" id="ax-tot-hours"></td><td></td><td class="r" id="ax-tot-cost"></td><td></td></tr></tfoot></table></div>`
         : `<div class="ax-empty"><b>No resources yet</b>Add the first role, or upload the proposal and let the commercials assistant draft the plan per phase.
             ${window.axCommercials ? `<div><button type="button" class="ax-btn ax-btn--primary" data-act="draftproposal">${icon('spark')}Draft from proposal</button></div>` : ''}</div>`}
-      <div style="margin-top:12px;display:flex;gap:8px;align-items:center"><button type="button" class="ax-btn" data-act="addline">${icon('plus')}Add resource</button>
+      <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="ax-btn" data-act="addline">${icon('plus')}Add resource</button>
+        <button type="button" class="ax-btn" data-act="addphase">${icon('plus')}Add phase</button>
         ${W.p.resources.length ? `<span class="ax-caption" style="flex:1;text-align:right">Drag a column edge to make it wider or narrower.</span>
         <button type="button" class="ax-btn ax-btn--ghost ax-btn--small" data-act="resetcols" ${colWidths() ? '' : 'hidden'}>Reset columns</button>` : ''}</div>
     </div>`;
@@ -589,11 +595,14 @@
     const t = e.target.closest('button');
     if (!t || t.disabled) return;
     if (t.dataset.tab) { W.tab = t.dataset.tab; rerenderTab(); return; }
+    if (t.dataset.phaseAdd !== undefined) { W.p.resources.push(defaultLine(t.dataset.phaseAdd)); rerenderTab(); markDirty(); return; }
+    if (t.dataset.phaseEdit !== undefined) { editPhase(t.dataset.phaseEdit); return; }
     if (t.dataset.delLine) { W.p.resources.splice(+t.dataset.delLine, 1); rerenderTab(); markDirty(); return; }
     if (t.dataset.delCost) { W.p.one_time_costs.splice(+t.dataset.delCost, 1); rerenderTab(); markDirty(); return; }
     if (t.dataset.addon) { W.p.addon_treatment[t.dataset.addon] = t.dataset.mode; rerenderTab(); markDirty(); return; }
     switch (t.dataset.act) {
       case 'addline': W.p.resources.push(defaultLine()); rerenderTab(); markDirty(); break;
+      case 'addphase': editPhase(null); break;
       case 'resetcols': try { localStorage.removeItem('ax-res-cols'); } catch { /* none */ } rerenderTab(); break;
       case 'draftproposal': window.axCommercials?.open({ pid: W.pid, snapshot: snapshot(), onApply: applyDraft }); break;
       case 'addone': W.p.one_time_costs.push({ label: '', amount: 0, category: 'one_time', exclude_from_margin: false }); rerenderTab(); markDirty(); break;
@@ -716,6 +725,11 @@
   // ── save ──────────────────────────────────────────────────────────────
   async function save() {
     if (W.saving) return;
+    if (W.pid && !W.dirty) {                 // nothing edited since the last save: don't add a copy
+      const v = W.versions[0];
+      toast(`No changes since version ${v ? v.version_no : 1}, so no new version was saved.`);
+      return;
+    }
     if (!String(P().customer || '').trim()) {
       W.customerError = 'Enter the customer name before saving.';
       W.tab = 'details';
@@ -734,6 +748,12 @@
       const res = W.pid
         ? await api(`/api/projects/${encodeURIComponent(W.pid)}`, { method: 'PUT', body: JSON.stringify(body) })
         : await api('/api/projects', { method: 'POST', body: JSON.stringify(body) });
+      if (res.status === 'unchanged') {          // edits were undone: the server kept the history as it is
+        W.dirty = false;
+        updateHeader();
+        toast(`Nothing changed since version ${res.version_no || W.versions[0]?.version_no || ''}, so no new version was saved.`);
+        return;
+      }
       const isNew = !W.pid;
       W.pid = res.id;
       W.meta = { ...W.meta, name: res.name };
@@ -967,6 +987,42 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       toast(`Downloaded ${name}.xlsx`);
     } catch { toast("The export couldn't reach the server. Check your connection and try again.", { error: true }); }
+  }
+
+  // Add a phase (name = null) or rename one and change its timing. Lines in a renamed phase move with it.
+  async function editPhase(name) {
+    W.p.phases = W.p.phases || [];
+    const cur = name == null ? null : (W.p.phases.find(p => p.name === name) || { name, start_month: '', duration_months: '' });
+    const ends = W.p.phases.map(p => num(p.start_month) + num(p.duration_months));
+    const res = await dialog({
+      title: cur ? `Edit phase ${cur.name}` : 'Add phase',
+      fields: [
+        { name: 'name', label: 'Phase or workstream name', value: cur ? cur.name : '', required: true },
+        { name: 'start_month', label: 'Starts in month', type: 'number', value: cur ? cur.start_month : (ends.length ? Math.max(...ends) : 1),
+          hint: 'Month 1 is the first month of the project.' },
+        { name: 'duration_months', label: 'Duration (months)', type: 'number', value: cur ? cur.duration_months : 1 },
+      ],
+      validate: v => {
+        const e = {}, n = (v.name || '').trim();
+        if (!n) e.name = 'Enter a name.';
+        else if (n.length > 80) e.name = 'Keep the name under 80 characters.';
+        else if (n !== (cur && cur.name) && phaseOrder().some(x => x.toLowerCase() === n.toLowerCase())) e.name = 'Another phase already has this name.';
+        if (v.start_month !== '' && !(num(v.start_month) >= 1)) e.start_month = 'Use 1 or later.';
+        if (v.duration_months !== '' && !(num(v.duration_months) > 0)) e.duration_months = 'Use a number above 0.';
+        return e;
+      },
+      confirmLabel: cur ? 'Save phase' : 'Add phase',
+    });
+    if (!res) return;
+    const v = res.values, n = v.name.trim();
+    const entry = { name: n, start_month: v.start_month === '' ? null : num(v.start_month),
+      duration_months: v.duration_months === '' ? null : num(v.duration_months), scope: cur?.scope || '' };
+    const i = cur ? W.p.phases.findIndex(p => p.name === cur.name) : -1;
+    if (i >= 0) W.p.phases[i] = entry; else W.p.phases.push(entry);
+    if (cur && cur.name !== n) W.p.resources.forEach(r => { if ((r.phase || '').trim() === cur.name) r.phase = n; });
+    rerenderTab();
+    markDirty(false);
+    toast(cur ? (cur.name !== n ? `Renamed ${cur.name} to ${n}.` : `${n} updated.`) : `Added ${n}. Use + Resource in its row to staff it.`);
   }
 
   // A draft from the commercials assistant (commercials-assistant.js), loaded as unsaved changes.
