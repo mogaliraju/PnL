@@ -409,12 +409,14 @@
       ${W.p.resources.length ? `<div class="ax-table-wrap"><table class="ax-table ax-res-table" style="width:${widths ? `max(100%, ${widths.reduce((a, b) => a + parseInt(b, 10), 0)}px)` : '100%'}">
         <colgroup>${(widths || RES_COLS.map(c => c[1])).map((w, i) => `<col data-col="${i}" style="width:${w}">`).join('')}</colgroup>
         <thead><tr>${RES_COLS.map(([l], i) => `<th class="${i >= 4 && i <= 6 ? 'r' : ''}">${l || '<span class="ax-sr">Remove</span>'}${i < RES_COLS.length - 1
-          ? `<span class="ax-col-rs" data-rs="${i}" role="separator" aria-orientation="vertical" aria-label="Resize ${l} column" title="Drag to resize. Double-click to reset all columns."></span>` : ''}</th>`).join('')}</tr></thead>
+          ? `<span class="ax-col-rs" data-rs="${i}" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Resize ${l} column. Use the left and right arrow keys." title="Drag to make the column wider or narrower. Double-click to reset."></span>` : ''}</th>`).join('')}</tr></thead>
         <tbody>${rows}</tbody>
         <tfoot><tr><td colspan="4">Total</td><td class="r" id="ax-tot-hours"></td><td></td><td class="r" id="ax-tot-cost"></td><td></td></tr></tfoot></table></div>`
         : `<div class="ax-empty"><b>No resources yet</b>Add the first role, or upload the proposal and let the commercials assistant draft the plan per phase.
             ${window.axCommercials ? `<div><button type="button" class="ax-btn ax-btn--primary" data-act="draftproposal">${icon('spark')}Draft from proposal</button></div>` : ''}</div>`}
-      <div style="margin-top:12px"><button type="button" class="ax-btn" data-act="addline">${icon('plus')}Add resource</button></div>
+      <div style="margin-top:12px;display:flex;gap:8px;align-items:center"><button type="button" class="ax-btn" data-act="addline">${icon('plus')}Add resource</button>
+        ${W.p.resources.length ? `<span class="ax-caption" style="flex:1;text-align:right">Drag a column edge to make it wider or narrower.</span>
+        <button type="button" class="ax-btn ax-btn--ghost ax-btn--small" data-act="resetcols" ${colWidths() ? '' : 'hidden'}>Reset columns</button>` : ''}</div>
     </div>`;
   }
   function paintLineCosts() {
@@ -592,6 +594,7 @@
     if (t.dataset.addon) { W.p.addon_treatment[t.dataset.addon] = t.dataset.mode; rerenderTab(); markDirty(); return; }
     switch (t.dataset.act) {
       case 'addline': W.p.resources.push(defaultLine()); rerenderTab(); markDirty(); break;
+      case 'resetcols': try { localStorage.removeItem('ax-res-cols'); } catch { /* none */ } rerenderTab(); break;
       case 'draftproposal': window.axCommercials?.open({ pid: W.pid, snapshot: snapshot(), onApply: applyDraft }); break;
       case 'addone': W.p.one_time_costs.push({ label: '', amount: 0, category: 'one_time', exclude_from_margin: false }); rerenderTab(); markDirty(); break;
       case 'addlicense': W.p.one_time_costs.push({ label: '', amount: 0, category: 'license', exclude_from_margin: true, license_type: 'Other' }); rerenderTab(); markDirty(); break;
@@ -610,24 +613,41 @@
     const h = e.target.closest('.ax-col-rs');
     if (!h) return;
     e.preventDefault();
-    const table = h.closest('table'), cols = [...table.querySelectorAll('col')];
-    const ths = [...table.querySelectorAll('thead th')];
-    const w = ths.map(th => Math.round(th.getBoundingClientRect().width));
+    const { w, apply, save } = resizer(h);
     const i = +h.dataset.rs, x0 = e.clientX, w0 = w[i];
-    const apply = () => {
-      cols.forEach((c, k) => { c.style.width = w[k] + 'px'; });
-      table.style.width = w.reduce((a, b) => a + b, 0) + 'px';
-    };
-    apply();
     h.setPointerCapture(e.pointerId);
     h.classList.add('is-active');
     const move = ev => { w[i] = Math.max(56, w0 + ev.clientX - x0); apply(); };
     const up = () => {
       h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.classList.remove('is-active');
-      try { localStorage.setItem('ax-res-cols', JSON.stringify(w)); } catch { /* this page only */ }
+      save();
     };
     h.addEventListener('pointermove', move);
     h.addEventListener('pointerup', up);
+  });
+  // Widths in px from what is on screen, so resizing follows the pointer 1:1.
+  function resizer(h) {
+    const table = h.closest('table'), cols = [...table.querySelectorAll('col')];
+    const w = [...table.querySelectorAll('thead th')].map(th => Math.round(th.getBoundingClientRect().width));
+    const apply = () => {
+      cols.forEach((c, k) => { c.style.width = w[k] + 'px'; });
+      table.style.width = w.reduce((a, b) => a + b, 0) + 'px';
+    };
+    const save = () => {
+      try { localStorage.setItem('ax-res-cols', JSON.stringify(w)); } catch { /* this page only */ }
+      const r = root.querySelector('[data-act="resetcols"]'); if (r) r.hidden = false;
+    };
+    apply();
+    return { w, apply, save };
+  }
+  root.addEventListener('keydown', e => {
+    const h = e.target.closest('.ax-col-rs');
+    if (!h || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    const { w, apply, save } = resizer(h);
+    const i = +h.dataset.rs;
+    w[i] = Math.max(56, w[i] + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 48 : 16));
+    apply(); save();
   });
   root.addEventListener('dblclick', e => {
     if (!e.target.closest('.ax-col-rs')) return;

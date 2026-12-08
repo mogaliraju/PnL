@@ -618,9 +618,9 @@ textarea.ax-input { height: auto; padding: 8px 10px; resize: vertical; }
 .ax-res-table { table-layout: fixed; }
 .ax-res-table th { position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ax-col-rs { position: absolute; top: 0; right: 0; bottom: 0; width: 9px; cursor: col-resize; touch-action: none; }
-.ax-col-rs::after { content: ""; position: absolute; top: 25%; bottom: 25%; right: 3px; width: 2px; border-radius: 1px; background: var(--line-strong); opacity: 0; }
-.ax-res-table th:hover .ax-col-rs::after, .ax-col-rs.is-active::after { opacity: 1; }
-.ax-col-rs.is-active::after { background: var(--magenta); top: 0; bottom: 0; }
+.ax-col-rs::after { content: ""; position: absolute; top: 25%; bottom: 25%; right: 3px; width: 2px; border-radius: 1px; background: var(--line-strong); }
+.ax-col-rs:hover::after, .ax-col-rs:focus-visible::after, .ax-col-rs.is-active::after { background: var(--magenta); top: 10%; bottom: 10%; width: 3px; }
+.ax-col-rs:focus-visible { outline: none; }
 .ax-res-table input[type=number]::-webkit-inner-spin-button, .ax-res-table input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .ax-res-table input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .ax-res-table .ax-cell-in, .ax-ws .ax-res-table select[data-line] { width: 100%; min-width: 0; text-overflow: ellipsis; }
