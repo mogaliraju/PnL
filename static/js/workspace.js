@@ -393,8 +393,8 @@
         const ph = phases.find(p => p.name === g.name);
         const when = ph && ph.duration_months ? `Month ${+ph.start_month}${ph.duration_months > 1 ? `–${+ph.start_month + +ph.duration_months - 1}` : ''}` : '';
         return `<tr class="ax-group-row"><td colspan="4"><div class="ax-phase-h"><b>${esc(g.name || 'No phase')}</b>${when ? `<span class="ax-caption">${when}</span>` : ''}
-            <span class="ax-phase-acts"><button type="button" class="ax-btn ax-btn--ghost ax-btn--small" data-phase-add="${esc(g.name)}" aria-label="Add a resource to ${esc(g.name || 'lines without a phase')}">${icon('plus')}Resource</button>
-            ${g.name ? `<button type="button" class="ax-btn ax-btn--ghost ax-btn--small" data-phase-edit="${esc(g.name)}" aria-label="Rename or change timing of ${esc(g.name)}">Edit phase</button>` : ''}</span></div></td>
+            <span class="ax-phase-acts"><button type="button" class="ax-btn ax-btn--small ax-phase-btn" data-phase-add="${esc(g.name)}" aria-label="Add a resource to ${esc(g.name || 'lines without a phase')}">${icon('plus')}Resource</button>
+            ${g.name ? `<button type="button" class="ax-btn ax-btn--small ax-phase-btn" data-phase-edit="${esc(g.name)}" aria-label="Rename or change timing of ${esc(g.name)}">Edit phase</button>` : ''}</span></div></td>
           <td class="r num" data-phase-hours="${gi}"></td><td></td><td class="r num" data-phase-cost="${gi}"></td><td></td></tr>`
           + (g.items.length ? g.items.map(o => rowHtml(o.r, o.i)).join('')
             : `<tr><td colspan="8" class="ax-faint" style="padding:10px 20px">No resources in this phase yet.</td></tr>`);
