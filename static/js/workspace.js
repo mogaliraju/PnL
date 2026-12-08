@@ -1054,6 +1054,8 @@
     toast(`Draft applied as unsaved changes${notes.length ? ': ' + notes.join('; ') : ''}. Review it, then Save version.`);
   }
   W.applyDraft = applyDraft;
+  // Opened from the Proposals tab with a proposal already kept there.
+  W.openCommercials = (opts = {}) => window.axCommercials?.open({ pid: W.pid, snapshot: snapshot(), onApply: applyDraft, ...opts });
 
   // A what-if from the assistant, loaded as unsaved changes (nothing is saved until Save version).
   async function applyScenario(rerender = true) {
