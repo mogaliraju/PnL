@@ -144,6 +144,28 @@
     const t = document.documentElement.dataset.theme;
     return t ? t === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
   };
+  // Sidebar pin: pinned shows the full rail; unpinned keeps icons only and opens over the page on hover.
+  function paintRailPin() {
+    const b = document.querySelector('[data-ax-action="rail-pin"]');
+    if (!b) return;
+    const unpinned = document.documentElement.dataset.rail === 'unpinned';
+    const label = unpinned ? 'Pin sidebar' : 'Unpin sidebar';
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    b.setAttribute('aria-pressed', String(!unpinned));
+  }
+  document.addEventListener('click', e => {
+    if (!e.target.closest('[data-ax-action="rail-pin"]')) return;
+    const root = document.documentElement;
+    const unpin = root.dataset.rail !== 'unpinned';
+    if (unpin) root.dataset.rail = 'unpinned'; else delete root.dataset.rail;
+    try { localStorage.setItem('ax-rail', unpin ? 'unpinned' : 'pinned'); } catch { /* private mode: this page only */ }
+    paintRailPin();
+    document.querySelector('.ax-rail')?.classList.remove('is-peek');
+    window.dispatchEvent(new Event('resize'));
+  });
+  paintRailPin();
+
   function paintThemeButton() {
     const b = document.querySelector('[data-ax-action="theme"]');
     if (!b) return;

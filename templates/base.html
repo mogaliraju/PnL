@@ -5,6 +5,8 @@
   <script>
     /* Theme: a saved choice wins; otherwise the system setting (DESIGN.md 12). Runs before paint. */
     try { const t = localStorage.getItem('ax-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+    /* Sidebar: unpinned (icons only, opens on hover) when the person chose it. */
+    try { if (localStorage.getItem('ax-rail') === 'unpinned') document.documentElement.dataset.rail = 'unpinned'; } catch (e) {}
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}Presales PnL{% endblock %} | AutomatonsX</title>
@@ -24,22 +26,23 @@
 <body {% block body_attrs %}{% endblock %}>
 <div class="ax-app">
   <aside class="ax-rail" aria-label="Main navigation">
+    <button type="button" class="ax-rail-pin" data-ax-action="rail-pin" aria-label="Unpin sidebar" title="Unpin sidebar">{{ icon('back') }}</button>
     <a class="ax-brand" href="/">
       <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="">
       <div><b>Presales PnL</b><small>AutomatonsX</small></div>
     </a>
     <nav class="ax-nav">
-      <a href="/" data-ax-route="projects" class="{{ 'is-active' if nav == 'projects' }}">{{ icon('folder') }}<span>Projects</span></a>
-      <a href="/dashboard" data-ax-route="dashboard" class="{{ 'is-active' if nav == 'dashboard' }}">{{ icon('chart') }}<span>Dashboard</span></a>
-      <a href="/rates" data-ax-route="rates" class="{{ 'is-active' if nav == 'rates' }}">{{ icon('grid') }}<span>Rates and roles</span></a>
+      <a href="/" data-ax-route="projects" class="{{ 'is-active' if nav == 'projects' }}" title="Projects">{{ icon('folder') }}<span>Projects</span></a>
+      <a href="/dashboard" data-ax-route="dashboard" class="{{ 'is-active' if nav == 'dashboard' }}" title="Dashboard">{{ icon('chart') }}<span>Dashboard</span></a>
+      <a href="/rates" data-ax-route="rates" class="{{ 'is-active' if nav == 'rates' }}" title="Rates and roles">{{ icon('grid') }}<span>Rates and roles</span></a>
       {%- if feature_bookings_funnel %}
       <div class="ax-nav-sep">Tracking</div>
-      <a href="/bookings" data-ax-route="bookings" class="{{ 'is-active' if nav == 'bookings' }}">{{ icon('receipt') }}<span>Order bookings</span></a>
-      <a href="/funnel" data-ax-route="funnel" class="{{ 'is-active' if nav == 'funnel' }}">{{ icon('funnel') }}<span>Funnel report</span></a>
+      <a href="/bookings" data-ax-route="bookings" class="{{ 'is-active' if nav == 'bookings' }}" title="Order bookings">{{ icon('receipt') }}<span>Order bookings</span></a>
+      <a href="/funnel" data-ax-route="funnel" class="{{ 'is-active' if nav == 'funnel' }}" title="Funnel report">{{ icon('funnel') }}<span>Funnel report</span></a>
       {%- endif %}
       <div id="nav_admin_link" class="{{ '' if is_admin else 'd-none' }}" {% if not is_admin %}hidden{% endif %}>
         <div class="ax-nav-sep">Admin</div>
-        <a href="/admin/users" data-ax-route="users" class="{{ 'is-active' if nav == 'users' }}">{{ icon('users') }}<span>Users</span></a>
+        <a href="/admin/users" data-ax-route="users" class="{{ 'is-active' if nav == 'users' }}" title="Users">{{ icon('users') }}<span>Users</span></a>
       </div>
     </nav>
     <div class="ax-me dropup">
