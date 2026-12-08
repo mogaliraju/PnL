@@ -14,6 +14,7 @@ from pnl.utils.storage import (
     list_project_versions,
     load_project_record,
     load_project_version,
+    load_latest_project_version,
     rename_project_record,
     save_project_record,
     save_project_version,
@@ -116,6 +117,13 @@ def update_project(pid):
     if incoming_folder or 'folder' in (data.get('_meta') or {}):
         meta['folder'] = incoming_folder
     data['_meta'] = meta
+
+    # Nothing changed since the latest version: keep history as it is instead of adding a copy.
+    latest = load_latest_project_version(pid)
+    if latest and _same_content(latest[1], data):
+        nos = {v['vid']: v['version_no'] for v in list_project_versions(pid)}
+        return jsonify({'status': 'unchanged', 'id': pid, 'name': meta.get('name', pid), 'vid': latest[0],
+                        'version_no': nos.get(latest[0])})
 
     save_project_record(pid, data)
     vid = _snapshot_version(pid, data)
@@ -272,6 +280,23 @@ def compare():
 
 
 # ── Helpers ───────────────────────────────────────────────────
+# Keys that are not the project's own content: shared settings the editor is given on load,
+# a value derived from the margins, and who saved it when.
+_NOT_CONTENT = ('role_catalog', 'business_units', 'published_rate_card_version', 'target_margin')
+_META_NOT_CONTENT = ('saved_at', 'saved_by', 'id')
+
+
+def _content(payload: dict) -> dict:
+    out = {k: v for k, v in (payload or {}).items() if k not in _NOT_CONTENT}
+    out['_meta'] = {k: v for k, v in ((payload or {}).get('_meta') or {}).items() if k not in _META_NOT_CONTENT}
+    return out
+
+
+def _same_content(a: dict, b: dict) -> bool:
+    dump = lambda d: json.dumps(_content(d), sort_keys=True, default=str)
+    return dump(a) == dump(b)
+
+
 def _snapshot_version(pid: str, data: dict):
     """Save a timestamped snapshot under versions/<pid>/."""
     vid = datetime.now().strftime('%Y%m%d_%H%M%S')

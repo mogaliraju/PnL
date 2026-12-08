@@ -716,6 +716,11 @@
   // ── save ──────────────────────────────────────────────────────────────
   async function save() {
     if (W.saving) return;
+    if (W.pid && !W.dirty) {                 // nothing edited since the last save: don't add a copy
+      const v = W.versions[0];
+      toast(`No changes since version ${v ? v.version_no : 1}, so no new version was saved.`);
+      return;
+    }
     if (!String(P().customer || '').trim()) {
       W.customerError = 'Enter the customer name before saving.';
       W.tab = 'details';
@@ -734,6 +739,12 @@
       const res = W.pid
         ? await api(`/api/projects/${encodeURIComponent(W.pid)}`, { method: 'PUT', body: JSON.stringify(body) })
         : await api('/api/projects', { method: 'POST', body: JSON.stringify(body) });
+      if (res.status === 'unchanged') {          // edits were undone: the server kept the history as it is
+        W.dirty = false;
+        updateHeader();
+        toast(`Nothing changed since version ${res.version_no || W.versions[0]?.version_no || ''}, so no new version was saved.`);
+        return;
+      }
       const isNew = !W.pid;
       W.pid = res.id;
       W.meta = { ...W.meta, name: res.name };

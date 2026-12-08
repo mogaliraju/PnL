@@ -65,6 +65,25 @@ class TestWorkspaceApi(BaseTestCase):
         self.assertTrue(r['vid'])
         self.assertEqual(r['name'], 'Renamed')
 
+    def test_saving_without_changes_adds_no_version(self):
+        count = lambda: len(self.client.get('/api/projects/proj1/versions').get_json())
+        body = {**SAMPLE_PROJECT, '_meta': {'name': 'Same'}}
+        first = self.client.put('/api/projects/proj1', json=body).get_json()
+        n = count()
+        # The editor sends back keys it was given on load and a derived target_margin; those are not changes.
+        again = self.client.put('/api/projects/proj1', json={**body, 'role_catalog': [{'group': 'X', 'roles': []}],
+                                                             'published_rate_card_version': 7, 'target_margin': 0.123}).get_json()
+        self.assertEqual(again['status'], 'unchanged')
+        self.assertEqual(again['vid'], first['vid'])
+        self.assertEqual(count(), n)
+        # A real change, including a rename, still saves a new version.
+        changed = self.client.put('/api/projects/proj1', json={**body, 'resources': [{'role': 'Architect', 'level': 'L1', 'hours': 9, 'group': 'Delivery'}]}).get_json()
+        self.assertEqual(changed['status'], 'ok')
+        self.assertEqual(count(), n + 1)
+        renamed = self.client.put('/api/projects/proj1', json={**body, '_meta': {'name': 'Other'}, 'resources': [{'role': 'Architect', 'level': 'L1', 'hours': 9, 'group': 'Delivery'}]}).get_json()
+        self.assertEqual(renamed['status'], 'ok')
+        self.assertEqual(count(), n + 2)
+
     def test_export_uses_projects_calculation(self):
         import io
         import openpyxl
