@@ -615,6 +615,35 @@ textarea.ax-input { height: auto; padding: 8px 10px; resize: vertical; }
 .ax-ca-earlier:hover { border-color: var(--ink-3); }
 @media (max-width: 900px) { .ax-ca { height: 100%; border-radius: 0; } .ax-ca-body { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .ax-ca-chat { border-right: 0; border-bottom: 1px solid var(--line); } }
 /* Resources table: fixed columns so the Phase column fits beside hours, rate and cost */
-.ax-res-table { table-layout: fixed; min-width: 720px; }
+.ax-res-table { table-layout: fixed; }
+.ax-res-table th { position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ax-col-rs { position: absolute; top: 0; right: 0; bottom: 0; width: 9px; cursor: col-resize; touch-action: none; }
+.ax-col-rs::after { content: ""; position: absolute; top: 25%; bottom: 25%; right: 3px; width: 2px; border-radius: 1px; background: var(--line-strong); }
+.ax-col-rs:hover::after, .ax-col-rs:focus-visible::after, .ax-col-rs.is-active::after { background: var(--magenta); top: 10%; bottom: 10%; width: 3px; }
+.ax-col-rs:focus-visible { outline: none; }
+.ax-res-table input[type=number]::-webkit-inner-spin-button, .ax-res-table input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.ax-res-table input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .ax-res-table .ax-cell-in, .ax-ws .ax-res-table select[data-line] { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .ax-res-table td.r { white-space: nowrap; }
+
+/* ── Sidebar pin (ax-shell.js): unpinned = icons only, opens over the page on hover ── */
+.ax-rail-pin {
+  position: absolute; top: 26px; right: -13px; z-index: 2; width: 26px; height: 26px; padding: 0;
+  display: grid; place-items: center; border-radius: 50%; cursor: pointer;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-2); box-shadow: var(--shadow-pop);
+}
+.ax-rail-pin:hover { color: var(--ink); border-color: var(--ink-3); }
+.ax-rail-pin:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ax-rail-pin svg { width: 15px; height: 15px; transition: transform .15s; }
+:root[data-rail="unpinned"] { --rail-width: 68px; }
+:root[data-rail="unpinned"] .ax-rail-pin svg { transform: rotate(180deg); }
+:root[data-rail="unpinned"] .ax-rail { width: 68px; overflow: visible; transition: width .15s ease, box-shadow .15s ease; }
+:root[data-rail="unpinned"] .ax-rail:not(:hover):not(:has(:focus-visible, .show)) .ax-brand div,
+:root[data-rail="unpinned"] .ax-rail:not(:hover):not(:has(:focus-visible, .show)) .ax-nav a span,
+:root[data-rail="unpinned"] .ax-rail:not(:hover):not(:has(:focus-visible, .show)) .ax-me-btn > div { display: none; }
+:root[data-rail="unpinned"] .ax-rail:not(:hover):not(:has(:focus-visible, .show)) .ax-nav-sep { font-size: 0; padding: 10px 0 4px; margin: 0 10px; border-top: 1px solid rgba(255,255,255,.12); }
+:root[data-rail="unpinned"] .ax-rail:not(:hover):not(:has(:focus-visible, .show)) .ax-brand { padding: 0 3px 22px; }
+:root[data-rail="unpinned"] .ax-rail:not(:hover):not(:has(:focus-visible, .show)) .ax-nav a { justify-content: center; padding: 9px 0; }
+:root[data-rail="unpinned"] .ax-rail:not(:hover):not(:has(:focus-visible, .show)) .ax-me-btn { justify-content: center; padding: 8px 0; }
+:root[data-rail="unpinned"] .ax-rail:hover, :root[data-rail="unpinned"] .ax-rail:has(:focus-visible, .show) { width: 236px; box-shadow: var(--shadow-pop); }
+@media (max-width: 860px) { .ax-rail-pin { display: none; } :root[data-rail="unpinned"] .ax-rail { width: auto; } }
