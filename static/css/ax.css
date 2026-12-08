@@ -586,3 +586,35 @@ textarea.ax-input { height: auto; padding: 8px 10px; resize: vertical; }
 .ax-pr-checks-list .is-ok > span[aria-hidden] { color: var(--good); font-weight: 700; margin-right: 4px; }
 .ax-pr-checks-list .is-bad { color: var(--bad); }
 .ax-pr-checks-list .is-bad > span[aria-hidden] { font-weight: 700; margin-right: 4px; }
+
+/* Commercials assistant (commercials-assistant.js): chat on the left, draft on the right */
+.ax-ca { width: min(1240px, 100%); height: min(90vh, 940px); }
+.ax-ca-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr); }
+.ax-ca-chat { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+.ax-ca-chat .ax-chat { background: var(--surface); }
+.ax-ca-chat [hidden] { display: none; }
+.ax-ca-draft { display: flex; flex-direction: column; min-height: 0; background: var(--sunk); }
+.ax-ca-draft > .ax-empty { margin: auto; }
+.ax-ca-draft-h { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.ax-ca-totals { display: flex; gap: 18px; text-align: right; white-space: nowrap; }
+.ax-ca-totals > div { display: grid; }
+.ax-ca-draft-b { flex: 1; overflow: auto; padding: 14px 18px; }
+.ax-ca-table { background: var(--surface); font-size: 13px; }
+.ax-ca-table td, .ax-ca-table th { padding: 6px 8px; vertical-align: top; }
+.ax-ca-table input[type=checkbox] { accent-color: var(--magenta); width: 16px; height: 16px; }
+.ax-ca-why { max-width: 260px; white-space: normal; }
+.ax-ca-assume { margin: 0; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
+.ax-ca-apply { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--surface); }
+.ax-ca-drop { display: grid; justify-items: center; gap: 4px; padding: 26px 16px; text-align: center; border: 1.5px dashed var(--line-strong); border-radius: var(--radius-md); cursor: pointer; color: var(--ink-2); }
+.ax-ca-drop:hover, .ax-ca-drop.is-over, .ax-ca-drop:focus-within { border-color: var(--magenta); background: var(--magenta-soft); }
+.ax-ca-drop.has-file { border-style: solid; border-color: var(--magenta); }
+.ax-ca-drop b { color: var(--ink); }
+.ax-ca-qs { margin: 0; padding-left: 20px; display: grid; gap: 10px; }
+.ax-ca-opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ax-ca-earlier { display: grid; width: 100%; text-align: left; gap: 2px; padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); cursor: pointer; }
+.ax-ca-earlier:hover { border-color: var(--ink-3); }
+@media (max-width: 900px) { .ax-ca { height: 100%; border-radius: 0; } .ax-ca-body { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .ax-ca-chat { border-right: 0; border-bottom: 1px solid var(--line); } }
+/* Resources table: fixed columns so the Phase column fits beside hours, rate and cost */
+.ax-res-table { table-layout: fixed; min-width: 720px; }
+.ax-res-table .ax-cell-in, .ax-ws .ax-res-table select[data-line] { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.ax-res-table td.r { white-space: nowrap; }

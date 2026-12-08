@@ -52,7 +52,9 @@ log "JSON snapshot"
 # 6. Restore the dump into a NEW local database and prove it matches production
 log "Restoring into new local database $COPY_DB"
 "$PGBIN/createdb" "$COPY_DB"
-"$PGBIN/pg_restore" --no-owner --no-privileges --dbname="$COPY_DB" "$OUT/pnl_backup_$STAMP.dump"
+# Neon writes per-column "SET (pg_attver=...)" options that stock Postgres rejects. They carry no data,
+# so the local copy is restored from the plain SQL dump without those lines, stopping on any other error.
+grep -v "SET (pg_attver=" "$OUT/pnl_backup_$STAMP.sql" | "$PGBIN/psql" -q -v ON_ERROR_STOP=1 -d "$COPY_DB" >/dev/null
 "$PY" "$REPO/scripts/count_rows.py" --database-url "postgresql://localhost/$COPY_DB" --out "$OUT/copy_counts.txt" >/dev/null
 if diff <(grep -v '^#' "$OUT/prod_counts.txt") <(grep -v '^#' "$OUT/copy_counts.txt") >/dev/null; then
   log "Local copy row counts match production"

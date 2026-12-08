@@ -30,6 +30,11 @@ services:
         value: claude-opus-5-5
       - key: PROPOSAL_CHAT_EFFORT
         value: high
+      # Commercials assistant (design/COMMERCIALS_ASSISTANT.md): proposal in, draft resources per phase out
+      - key: COMMERCIALS_MODEL
+        value: claude-opus-5-5
+      - key: COMMERCIALS_EFFORT
+        value: high
       - key: AWS_BEARER_TOKEN_BEDROCK
         sync: false          # Bedrock API key
       - key: AWS_REGION

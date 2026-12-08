@@ -341,8 +341,15 @@
   }
 
   // ── Resources ─────────────────────────────────────────────────────────
+  // Phases in display order: the project's phase list, then any other phase a line names, then lines without one.
+  function phaseOrder() {
+    const names = (W.p.phases || []).map(p => p.name).filter(Boolean);
+    W.p.resources.forEach(r => { const n = (r.phase || '').trim(); if (n && !names.includes(n)) names.push(n); });
+    return names;
+  }
+  const grouped = () => W.p.resources.some(r => (r.phase || '').trim());
   function resourcesTab() {
-    const rows = W.p.resources.map((r, i) => {
+    const rowHtml = (r, i) => {
       const c = category(r.group);
       const cats = W.cat.filter(x => x.active || x.name === r.group).map(x => x.name);
       if (r.group && !cats.includes(r.group)) cats.push(r.group);
@@ -355,24 +362,46 @@
         return `<option value="${esc(l)}" ${l === r.level ? 'selected' : ''}>${esc(l)}${rt != null ? `  ($${rt}/h)` : '  (no rate)'}</option>`;
       }).join('');
       return `<tr data-i="${i}">
+        <td><input class="ax-input ax-cell-in" list="ax-phase-list" data-line="phase" value="${esc(r.phase || '')}" placeholder="No phase" aria-label="Phase"></td>
         <td><select class="ax-input ax-cell-in" data-line="group" aria-label="Category">${options(cats, r.group)}</select></td>
         <td><select class="ax-input ax-cell-in" data-line="role" aria-label="Role">${options(roles, r.role)}</select></td>
         <td><select class="ax-input ax-cell-in" data-line="level" aria-label="Level">${lvOpts}</select></td>
-        <td class="r"><input class="ax-input ax-cell-in num" style="width:96px" type="number" min="0" step="1" data-line="hours" value="${r.hours ?? ''}" aria-label="Hours"></td>
+        <td class="r"><input class="ax-input ax-cell-in num" type="number" min="0" step="1" data-line="hours" value="${r.hours ?? ''}" aria-label="Hours"></td>
         <td class="r ax-faint" data-rate="${i}"></td>
         <td class="r" data-cost="${i}"></td>
         <td class="r"><button type="button" class="ax-btn ax-btn--ghost ax-btn--small ax-btn--icon" data-del-line="${i}" aria-label="Remove line">${icon('x')}</button></td>
       </tr>`;
-    }).join('');
+    };
+    let rows;
+    if (grouped()) {
+      const phases = W.p.phases || [];
+      const groups = [...phaseOrder(), ''].map(name => ({ name, items: W.p.resources.map((r, i) => ({ r, i })).filter(o => (o.r.phase || '').trim() === name) }))
+        .filter(g => g.items.length);
+      rows = groups.map((g, gi) => {
+        const ph = phases.find(p => p.name === g.name);
+        const when = ph && ph.duration_months ? `Month ${+ph.start_month}${ph.duration_months > 1 ? `–${+ph.start_month + +ph.duration_months - 1}` : ''}` : '';
+        return `<tr class="ax-group-row"><td colspan="4"><b>${esc(g.name || 'No phase')}</b>${when ? ` <span class="ax-caption">· ${when}</span>` : ''}</td>
+          <td class="r num" data-phase-hours="${gi}"></td><td></td><td class="r num" data-phase-cost="${gi}"></td><td></td></tr>`
+          + g.items.map(o => rowHtml(o.r, o.i)).join('');
+      }).join('');
+      W.phaseGroups = groups.map(g => g.items.map(o => o.i));
+    } else {
+      rows = W.p.resources.map(rowHtml).join('');
+      W.phaseGroups = [];
+    }
     const pinned = W.p.rate_card_version ? `rate card v${W.p.rate_card_version}` : 'the rates stored with this project';
     return `<div class="ax-section">
       <div class="ax-section-head"><div><h2 class="ax-h2">Resource plan</h2>
-        <p>Pick a role and level. The hourly rate comes from ${pinned} and can't be typed over.</p></div></div>
-      ${W.p.resources.length ? `<div class="ax-table-wrap"><table class="ax-table">
-        <thead><tr><th>Category</th><th>Role</th><th>Level</th><th class="r">Hours</th><th class="r">Rate</th><th class="r">Cost</th><th><span class="ax-sr">Remove</span></th></tr></thead>
+        <p>Pick a role and level. The hourly rate comes from ${pinned} and can't be typed over.</p></div>
+        <button type="button" class="ax-btn" data-act="draftproposal" ${window.axCommercials ? '' : 'hidden'}>${icon('spark')}Draft from proposal</button></div>
+      <datalist id="ax-phase-list">${phaseOrder().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      ${W.p.resources.length ? `<div class="ax-table-wrap"><table class="ax-table ax-res-table">
+        <colgroup><col style="width:15%"><col style="width:18%"><col style="width:19%"><col style="width:14%"><col style="width:11%"><col style="width:9%"><col style="width:10%"><col style="width:44px"></colgroup>
+        <thead><tr><th>Phase</th><th>Category</th><th>Role</th><th>Level</th><th class="r">Hours</th><th class="r">Rate</th><th class="r">Cost</th><th><span class="ax-sr">Remove</span></th></tr></thead>
         <tbody>${rows}</tbody>
-        <tfoot><tr><td colspan="3">Total</td><td class="r" id="ax-tot-hours"></td><td></td><td class="r" id="ax-tot-cost"></td><td></td></tr></tfoot></table></div>`
-        : `<div class="ax-empty"><b>No resources yet</b>Add the first role to start building the cost basis.</div>`}
+        <tfoot><tr><td colspan="4">Total</td><td class="r" id="ax-tot-hours"></td><td></td><td class="r" id="ax-tot-cost"></td><td></td></tr></tfoot></table></div>`
+        : `<div class="ax-empty"><b>No resources yet</b>Add the first role, or upload the proposal and let the commercials assistant draft the plan per phase.
+            ${window.axCommercials ? `<div><button type="button" class="ax-btn ax-btn--primary" data-act="draftproposal">${icon('spark')}Draft from proposal</button></div>` : ''}</div>`}
       <div style="margin-top:12px"><button type="button" class="ax-btn" data-act="addline">${icon('plus')}Add resource</button></div>
     </div>`;
   }
@@ -387,6 +416,12 @@
     const th = document.getElementById('ax-tot-hours'), tc = document.getElementById('ax-tot-cost');
     if (th && W.result) th.textContent = Math.round(W.result.hours).toLocaleString('en-US') + ' h';
     if (tc && W.result) tc.textContent = money(W.result.resources);
+    (W.phaseGroups || []).forEach((idx, gi) => {
+      const ls = idx.map(i => lines.find(x => x.index === i)).filter(Boolean);
+      const h = root.querySelector(`[data-phase-hours="${gi}"]`), c = root.querySelector(`[data-phase-cost="${gi}"]`);
+      if (h) h.textContent = W.result ? Math.round(ls.reduce((a, l) => a + l.hours, 0)).toLocaleString('en-US') + ' h' : '';
+      if (c) c.innerHTML = W.result ? `<b>${money(ls.reduce((a, l) => a + l.cost, 0))}</b>` : '';
+    });
   }
 
   // ── Other costs ───────────────────────────────────────────────────────
@@ -545,6 +580,7 @@
     if (t.dataset.addon) { W.p.addon_treatment[t.dataset.addon] = t.dataset.mode; rerenderTab(); markDirty(); return; }
     switch (t.dataset.act) {
       case 'addline': W.p.resources.push(defaultLine()); rerenderTab(); markDirty(); break;
+      case 'draftproposal': window.axCommercials?.open({ pid: W.pid, snapshot: snapshot(), onApply: applyDraft }); break;
       case 'addone': W.p.one_time_costs.push({ label: '', amount: 0, category: 'one_time', exclude_from_margin: false }); rerenderTab(); markDirty(); break;
       case 'addlicense': W.p.one_time_costs.push({ label: '', amount: 0, category: 'license', exclude_from_margin: true, license_type: 'Other' }); rerenderTab(); markDirty(); break;
       case 'save': save(); break;
@@ -578,6 +614,7 @@
       return;
     }
     const tr = t.closest('tr[data-i]');
+    if (tr && t.dataset.line === 'phase') { W.p.resources[+tr.dataset.i].phase = t.value; markDirty(false); return; }
     if (tr && t.dataset.line === 'hours') { W.p.resources[+tr.dataset.i].hours = t.value === '' ? 0 : Math.max(0, num(t.value)); markDirty(); return; }
     if (t.dataset.costAmount !== undefined) { W.p.one_time_costs[+t.dataset.costAmount].amount = Math.max(0, num(t.value)); markDirty(); return; }
     if (t.dataset.costLabel !== undefined) { W.p.one_time_costs[+t.dataset.costLabel].label = t.value; markDirty(false); }
@@ -586,6 +623,11 @@
   root.addEventListener('change', e => {
     const t = e.target;
     const tr = t.closest('tr[data-i]');
+    if (tr && t.dataset.line === 'phase') {
+      W.p.resources[+tr.dataset.i].phase = t.value.trim();
+      setTimeout(rerenderTab, 0);
+      return;
+    }
     if (tr && ['group', 'role', 'level'].includes(t.dataset.line)) {
       const r = W.p.resources[+tr.dataset.i];
       r[t.dataset.line] = t.value;
@@ -864,6 +906,36 @@
       toast(`Downloaded ${name}.xlsx`);
     } catch { toast("The export couldn't reach the server. Check your connection and try again.", { error: true }); }
   }
+
+  // A draft from the commercials assistant (commercials-assistant.js), loaded as unsaved changes.
+  // pick = {resources: [indexes], other: [indexes]}; mode 'add' appends, 'replace' swaps resources and other costs.
+  function applyDraft(d, pick, mode) {
+    const lines = pick.resources.map(i => d.resources[i]).map(l => ({ phase: l.phase, group: l.group, role: l.role, role_id: l.role_id ?? null, level: l.level, hours: l.hours }));
+    const others = pick.other.map(i => d.other_costs[i]);
+    const replace = mode === 'replace';
+    const phases = d.phases.filter(p => lines.some(l => l.phase === p.name)).map(p => ({ name: p.name, start_month: p.start_month, duration_months: p.duration_months, scope: p.scope || '' }));
+    W.p.resources = replace ? lines : [...W.p.resources, ...lines];
+    const kept = replace ? [] : (W.p.phases || []).filter(p => !phases.some(x => x.name === p.name));
+    W.p.phases = [...kept, ...phases];
+    const label = o => o.amount == null ? `${o.label} (amount to confirm)` : o.label;
+    const items = others.filter(o => o.type === 'one_time' || o.type === 'license').map(o => o.type === 'license'
+      ? { label: label(o), amount: o.amount ?? 0, category: 'license', exclude_from_margin: true, license_type: o.license_type || 'Other' }
+      : { label: label(o), amount: o.amount ?? 0, category: 'one_time', exclude_from_margin: false });
+    W.p.one_time_costs = replace ? items : [...W.p.one_time_costs, ...items];
+    const addonField = { travel: 'travel_cost', infra: 'infra_cost', third_party: 'third_party_cost' };
+    const addons = others.filter(o => addonField[o.type]);
+    if (replace) new Set(addons.map(o => o.type)).forEach(k => { P()[addonField[k]] = 0; });
+    addons.forEach(o => { P()[addonField[o.type]] = num(P()[addonField[o.type]]) + num(o.amount); });
+    if (!num(P().duration_months) && d.totals.months) P().duration_months = Math.ceil(d.totals.months);
+    W.tab = 'resources';
+    render();
+    markDirty();
+    const notes = [];
+    if (others.some(o => o.amount == null)) notes.push('some other costs need an amount');
+    if (addons.length && legacy()) notes.push('travel, infra and third-party only count in the new calculation');
+    toast(`Draft applied as unsaved changes${notes.length ? ': ' + notes.join('; ') : ''}. Review it, then Save version.`);
+  }
+  W.applyDraft = applyDraft;
 
   // A what-if from the assistant, loaded as unsaved changes (nothing is saved until Save version).
   async function applyScenario(rerender = true) {

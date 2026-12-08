@@ -35,6 +35,8 @@ MODULES_TO_RELOAD = [
     'pnl.proposal_commercials',
     'pnl.proposals_service',
     'pnl.routes.proposals',
+    'pnl.commercials_assistant',
+    'pnl.routes.commercials',
     'pnl.routes',
     'pnl',
 ]
@@ -659,6 +661,14 @@ class TestExport(BaseTestCase):
         wb = openpyxl.load_workbook(BytesIO(r.data))
         self.assertIsNotNone(wb)
         self.assertGreater(len(wb.sheetnames), 0)
+
+    def test_export_phase_column_only_when_lines_have_phases(self):
+        sheet = lambda p: openpyxl.load_workbook(BytesIO(self.client.post('/api/export', json=p).data))['Input Costing Calculation']
+        self.assertIsNone(sheet(SAMPLE_PROJECT).cell(1, 7).value)
+        phased = json.loads(json.dumps(SAMPLE_PROJECT))
+        phased['resources'][0]['phase'] = 'Build'
+        ws = sheet(phased)
+        self.assertEqual((ws.cell(1, 7).value, ws.cell(2, 7).value), ('Phase', 'Build'))
 
     def test_export_does_not_mutate_server_state(self):
         before = self.client.get('/api/data').data
