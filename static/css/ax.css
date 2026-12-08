@@ -651,3 +651,7 @@ textarea.ax-input { height: auto; padding: 8px 10px; resize: vertical; }
 .ax-phase-h { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; }
 .ax-phase-acts { display: inline-flex; gap: 2px; margin-left: auto; }
 .ax-res-table .ax-group-row td { white-space: normal; }
+.ax-phase-acts { gap: 6px; }
+.ax-phase-btn { background: var(--surface); border: 1px solid var(--line-strong); color: var(--ink); gap: 4px; padding-inline: 10px; }
+.ax-phase-btn:hover { border-color: var(--ink-3); background: var(--surface); }
+.ax-phase-btn svg { width: 14px; height: 14px; margin: 0; }
