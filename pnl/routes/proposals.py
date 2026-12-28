@@ -87,8 +87,24 @@ def download_proposal(proposal_id):
     if not got:
         return jsonify({'error': 'That proposal is not ready.'}), 404
     data, filename = got
+    pdf = (filename or '').lower().endswith('.pdf')
     return send_file(BytesIO(data), as_attachment=True, download_name=filename,
-                     mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+                     mimetype='application/pdf' if pdf else 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+
+
+@bp.route('/api/projects/<pid>/proposals/upload', methods=['POST'])
+@login_required
+def upload_proposal(pid):
+    """multipart: `file` (.docx or .pdf), `version_no`, optional `brand`. Keeps an existing proposal with the project."""
+    f = request.files.get('file')
+    if not f or not f.filename:
+        return jsonify({'error': 'Choose the proposal file.'}), 400
+    try:
+        version_no = int(request.form.get('version_no') or 0)
+    except ValueError:
+        return jsonify({'error': 'Choose the PnL version.'}), 400
+    new_id, err = _guard(svc.upload, pid, version_no, f.filename, f.read(), session['user'], request.form.get('brand') or None)
+    return err or (jsonify({'proposal_id': new_id}), 201)
 
 
 @bp.route('/api/proposals/capabilities', methods=['GET'])

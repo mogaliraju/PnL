@@ -12,7 +12,7 @@ Every run, in ONE transaction:
   * fingerprints the content of every existing table (its existing columns only);
   * applies all pending migrations;
   * checks every existing table still has the same rows with the same values in its
-    original columns, and no fewer rows. Any difference rolls everything back.
+    original columns (new rows are allowed). Any difference rolls everything back.
 With dry_run=True it rolls back at the end so nothing is kept.
 """
 from __future__ import annotations
@@ -114,12 +114,36 @@ def _fingerprint(conn, table: str, cols: list[str]) -> tuple[int, str]:
     return n, digest
 
 
-def snapshot(conn) -> dict[str, tuple[list[str], int, str]]:
+def _rows_sql(table: str, cols: list[str]) -> str:
+    collist = ', '.join(f'"{c}"' for c in cols)
+    return f'SELECT r::text AS row FROM (SELECT {collist} FROM "{table}") r'
+
+
+def _keep_name(i: int) -> str:
+    return f'_mig_before_{i}'
+
+
+def snapshot(conn, keep_rows: bool = False) -> dict[str, tuple[list[str], int, str]]:
+    """Fingerprint every table. With keep_rows, also copy each table's rows (as text, existing
+    columns only) into a temp table so missing_rows() can tell added rows from changed ones.
+    The temp tables vanish when the transaction ends."""
     snap = {}
-    for t in _tables(conn):
+    for i, t in enumerate(_tables(conn)):
         cols = _columns(conn, t)
         snap[t] = (cols, *_fingerprint(conn, t, cols))
+        if keep_rows:
+            conn.execute(f'CREATE TEMP TABLE "{_keep_name(i)}" ON COMMIT DROP AS {_rows_sql(t, cols)}')
     return snap
+
+
+def missing_rows(conn, snap: dict, table: str) -> int:
+    """How many rows kept by snapshot(keep_rows=True) are no longer in the table, value for value
+    in the original columns. 0 means the migration only added rows."""
+    i = list(snap).index(table)
+    cols = snap[table][0]
+    return conn.execute(
+        f'SELECT COUNT(*) FROM (SELECT row FROM "{_keep_name(i)}" EXCEPT ALL {_rows_sql(table, cols)}) x'
+    ).fetchone()[0]
 
 
 def pending(conn) -> list[Path]:
@@ -142,7 +166,7 @@ def run(conn, dry_run: bool = False, log=print) -> list[str]:
     """Apply pending migrations on a psycopg connection (autocommit off). Returns applied versions."""
     for f in migration_files():
         check_additive(f)
-    before = snapshot(conn)
+    before = snapshot(conn, keep_rows=True)
     todo = pending(conn)
     if not todo:
         conn.rollback()
@@ -166,14 +190,14 @@ def run(conn, dry_run: bool = False, log=print) -> list[str]:
             n2, digest2 = _fingerprint(conn, t, cols)
             if n2 < n:
                 changed.append(f"{t}: {n} -> {n2} rows")
-            elif digest2 != digest:
+            elif digest2 != digest and missing_rows(conn, before, t):
                 changed.append(f"{t}: existing data changed")
         if changed:
             raise MigrationError("Existing data would change, rolling back: " + '; '.join(changed))
         after = _counts(conn)
         for t in sorted(after):
             log(f"  {t}: {before.get(t, (None, 0))[1]} -> {after[t]} rows")
-        log("  Existing columns in every existing table: unchanged (content fingerprint matches).")
+        log("  Existing rows in every existing table: unchanged (every original row is still there, value for value).")
         if dry_run:
             conn.rollback()
             log("Dry run: rolled back, nothing kept.")

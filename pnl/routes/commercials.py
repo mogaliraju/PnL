@@ -33,15 +33,20 @@ def overview():
 @bp.route('/api/commercials-chats', methods=['POST'])
 @login_required
 def create():
-    """multipart: `file` (the proposal), `text`, `snapshot` (the workspace project as JSON), `project_id`."""
+    """multipart: `file` (the proposal) or `proposal_id` (one kept in the Proposals tab), `text`, `snapshot`
+    (the workspace project as JSON), `project_id`."""
     f = request.files.get('file')
     upload = (f.filename, f.read()) if f and f.filename else None
     try:
         snapshot = json.loads(request.form.get('snapshot') or '{}')
     except ValueError:
         return jsonify({'error': 'The project could not be read. Reload the page.'}), 400
+    try:
+        proposal_id = int(request.form.get('proposal_id') or 0) or None
+    except ValueError:
+        proposal_id = None
     new_id, err = _guard(ca.create, session['user'], snapshot, request.form.get('project_id') or None,
-                         request.form.get('text', ''), upload)
+                         request.form.get('text', ''), upload, proposal_id)
     return err or (jsonify({'chat_id': new_id}), 201)
 
 

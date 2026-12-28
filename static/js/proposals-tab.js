@@ -5,7 +5,7 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const icon = n => (document.getElementById('ax-icon-' + n) || {}).innerHTML || '';
   const BRAND = { automatonsx: 'AutomatonsX', cloud4c: 'Cloud4C' };
-  const ENG = { greenfield: 'Greenfield', migration: 'Migration', assessment: 'Assessment and completion', governance: 'Governance only' };
+  const ENG = { greenfield: 'Greenfield', migration: 'Migration', assessment: 'Assessment and completion', governance: 'Governance only', uploaded: 'Uploaded' };
   const TECH = ['Microsoft Fabric', 'OneLake', 'Power BI', 'Microsoft Purview', 'Azure Databricks', 'Azure Synapse', 'Azure Data Factory'];
   const INVENTORY = [['pipelines', 'Pipelines'], ['notebooks', 'Notebooks'], ['tables', 'Tables or objects'],
     ['stored_procedures', 'Stored procedures'], ['reports_datasets', 'Reports or datasets'], ['linked_services', 'Linked services']];
@@ -37,8 +37,9 @@
     if (!el) { clearTimeout(S.timer); return; }
     const ch = S.chats || { chats: [], available: false, setup_problems: [] };
     const head = `<div class="ax-section-head"><div style="flex:1"><h2 class="ax-h2">Proposals</h2>
-        <p>Branded Word proposals for Data Engineering, AI or both, from a saved version. Prices always come from the PnL.</p></div>
+        <p>Generate a branded Word proposal from a saved version, or upload one you already have. Prices are checked against the PnL.</p></div>
         ${ch.is_admin ? `<button type="button" class="ax-btn" data-pr="skill">${icon('gear')}Proposal skill</button>` : ''}
+        <button type="button" class="ax-btn" data-pr="upload" ${S.unavailable ? 'disabled' : ''}>${icon('upload')}Upload proposal</button>
         <button type="button" class="ax-btn${ch.available ? '' : ' ax-btn--primary'}" data-pr="new" ${S.unavailable ? 'disabled' : ''}>${ch.available ? 'Use the form' : icon('plus') + 'Generate proposal'}</button>
         ${ch.available ? `<button type="button" class="ax-btn ax-btn--primary" data-pr="chat">${icon('spark')}New proposal chat</button>` : ''}</div>`;
     const chatNote = !ch.available && (ch.setup_problems || []).length
@@ -58,7 +59,8 @@
     }
     const setup = (S.problems || []).length ? `<div class="ax-banner ax-banner--warn" role="status">${icon('alert')}<span><b>Generation isn't fully set up on this server.</b> ${S.problems.map(esc).join(' ')}</span></div>` : '';
     if (!S.rows.length) {
-      el.innerHTML = head + chatNote + setup + chats + `<div class="ax-empty"><b>No proposals yet</b>Generate one from a saved version. It takes a minute or two.</div>`;
+      el.innerHTML = head + chatNote + setup + chats + `<div class="ax-empty"><b>No proposals yet</b>Generate one from a saved version (it takes a minute or two), or upload a proposal you already have.
+        <div><button type="button" class="ax-btn" data-pr="upload">${icon('upload')}Upload proposal</button></div></div>`;
       return;
     }
     el.innerHTML = head + chatNote + setup + chats + `<div class="ax-table-wrap"><table class="ax-table"><thead><tr>
@@ -75,11 +77,12 @@
             })()
           : `<span class="ax-faint"><span class="ax-typing"><i></i><i></i><i></i></span> ${esc(p.stage || 'Working')}</span>`;
         return `<tr><td>v${p.version_no}</td><td>${BRAND[p.brand] || esc(p.brand)}</td>
-          <td><div class="ax-two-line"><span>${ENG[p.engagement_type] || esc(p.engagement_type)}</span><span>${esc(p.doc_type || '')}</span></div></td>
+          <td><div class="ax-two-line"><span>${ENG[p.engagement_type] || esc(p.engagement_type)}</span><span>${esc(p.engagement_type === 'uploaded' ? (p.filename || '') : (p.doc_type || ''))}</span></div></td>
           <td><div class="ax-two-line">${pill(p.status)}<span>${detail}</span></div></td>
           <td><div class="ax-two-line"><span>${fmtDate(p.created_at)}</span><span>${esc(p.created_by)}</span></div></td>
-          <td class="r">${p.status === 'ready' ? `<a class="ax-btn ax-btn--small" href="/api/proposals/${p.id}/download" download>${icon('download')}Word</a>` : ''}
-            ${p.status === 'failed' ? `<button type="button" class="ax-btn ax-btn--small" data-pr="retry" data-id="${p.id}">Try again</button>` : ''}</td></tr>
+          <td class="r"><div class="ax-pr-acts">${p.status === 'ready' ? `<a class="ax-btn ax-btn--small" href="/api/proposals/${p.id}/download" download>${icon('download')}${/\.pdf$/i.test(p.filename || '') ? 'PDF' : 'Word'}</a>
+            ${window.axCommercials ? `<button type="button" class="ax-btn ax-btn--small" data-pr="commercials" data-id="${p.id}" data-name="${esc(p.filename || '')}" title="Draft the resource plan and other costs from this proposal">${icon('spark')}Draft commercials</button>` : ''}` : ''}
+            ${p.status === 'failed' ? `<button type="button" class="ax-btn ax-btn--small" data-pr="retry" data-id="${p.id}">Try again</button>` : ''}</div></td></tr>
           ${S.open.has(p.id) ? `<tr class="ax-pr-q"><td colspan="6">
             ${(p.checks || []).length ? `<b>Checks</b><ul class="ax-pr-checks-list">${p.checks.map(c =>
               `<li class="${c.ok ? 'is-ok' : 'is-bad'}"><span aria-hidden="true">${c.ok ? '✓' : '✗'}</span><span class="ax-sr">${c.ok ? 'Passed' : 'Failed'}:</span> ${esc(c.label)}${c.detail ? ` <span class="ax-faint">${esc(c.detail)}</span>` : ''}</li>`).join('')}</ul>` : ''}
@@ -339,6 +342,48 @@
     if (t && (e.key === 'Enter' || e.key === ' ') && t.closest('#ax-proposals')) { e.preventDefault(); openChat(+t.dataset.id); }
   });
 
+  // An existing proposal (Word or PDF), kept with the project and checked against a PnL version.
+  async function upload() {
+    let d;
+    try { d = S.defaults || (S.defaults = await defaults()); } catch (e) { window.axUI.toast(e.message, { error: true }); return; }
+    if (!d.versions.length) { window.axUI.toast('Save a version of this project first. An uploaded proposal is checked against a saved version.', { error: true }); return; }
+    const latest = Math.max(...d.versions.map(v => v.version_no));
+    const res = await window.axUI.dialog({
+      title: 'Upload proposal',
+      fields: [],                                   // the inputs are in body; [] makes the dialog validate and return values
+      body: `<div class="ax-field"><label for="pr-up-file">Proposal file</label>
+          <input class="ax-input" id="pr-up-file" name="file" type="file" accept=".docx,.pdf" required>
+          <span class="ax-hint">Word (.docx) or PDF, up to 15 MB.</span><span class="ax-error" data-err="file" hidden></span></div>
+        <div class="ax-field"><label for="pr-up-version">PnL version it goes with</label>
+          <select class="ax-input" id="pr-up-version" name="version_no">${[...d.versions].sort((a, b) => b.version_no - a.version_no)
+            .map(v => `<option value="${v.version_no}" ${v.version_no === latest ? 'selected' : ''}>Version ${v.version_no}${v.label ? ' · ' + esc(v.label) : ''}</option>`).join('')}</select>
+          <span class="ax-hint">The prices in the document are checked against this version.</span></div>
+        <div class="ax-field"><label for="pr-up-brand">Brand</label>
+          <select class="ax-input" id="pr-up-brand" name="brand"><option value="">Detect from the document</option><option value="automatonsx">AutomatonsX</option><option value="cloud4c">Cloud4C</option></select></div>`,
+      validate: v => {
+        const f = v.file;
+        if (!f || !f.name) return { file: 'Choose the proposal file.' };
+        if (!/\.(docx|pdf)$/i.test(f.name)) return { file: 'Choose a Word (.docx) or PDF file.' };
+        if (f.size > 15 * 1024 * 1024) return { file: 'That file is larger than 15 MB.' };
+        return {};
+      },
+      confirmLabel: 'Upload',
+    });
+    if (!res) return;
+    const body = new FormData();
+    body.append('file', res.values.file);
+    body.append('version_no', res.values.version_no);
+    body.append('brand', res.values.brand || '');
+    try {
+      const r = await fetch(`/api/projects/${encodeURIComponent(S.pid)}/proposals/upload`, { method: 'POST', body });
+      if (!r.ok) throw new Error(await window.axUI.errorMessage(r));
+      const { proposal_id: id } = await r.json();
+      S.open.add(id);                             // show the checks straight away
+      await load();
+      window.axUI.toast(`${res.values.file.name} uploaded and checked against version ${res.values.version_no}.`);
+    } catch (e) { window.axUI.toast(e.message, { error: true }); }
+  }
+
   async function retry(id) {
     const r = await fetch(`/api/proposals/${id}/intake`);
     if (!r.ok) { window.axUI.toast(await window.axUI.errorMessage(r), { error: true }); return; }
@@ -352,6 +397,8 @@
     if (t.dataset.pr === 'chat' || t.dataset.pr === 'open-chat') openChat(t.dataset.pr === 'open-chat' ? +t.dataset.id : null);
     if (t.dataset.pr === 'skill') window.axProposalChat.openSkill();
     if (t.dataset.pr === 'retry') retry(+t.dataset.id);
+    if (t.dataset.pr === 'upload') upload();
+    if (t.dataset.pr === 'commercials') window.axWorkspace?.openCommercials?.({ proposalId: +t.dataset.id, proposalName: t.dataset.name });
     if (t.dataset.pr === 'questions') { const id = +t.dataset.id; S.open.has(id) ? S.open.delete(id) : S.open.add(id); paint(); }
   });
 

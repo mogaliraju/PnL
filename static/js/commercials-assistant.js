@@ -14,7 +14,7 @@
   const TYPE = { one_time: 'One-time cost', license: 'License', travel: 'Travel', infra: 'Infra', third_party: 'Third-party' };
   const months = p => p.duration_months > 1 ? `Months ${fmt(p.start_month)}–${fmt(p.start_month + p.duration_months - 1)}` : `Month ${fmt(p.start_month)}`;
 
-  function open({ pid = '', snapshot, onApply }) {
+  function open({ pid = '', snapshot, onApply, proposalId = null, proposalName = '' }) {
     const S = { id: null, chat: null, timer: null, file: null, pick: null, mode: 'add', draftKey: '' };
     const hasLines = (snapshot.resources || []).length || (snapshot.one_time_costs || []).length;
     const scrim = document.createElement('div');
@@ -58,7 +58,14 @@
         <p class="ax-caption">The assistant uses Claude on the Claude API. It never sets rates, margins or discount.</p>
         <div data-ca-earlier></div></div>`;
       const fileIn = $('[data-ca-file]'), drop = $('[data-ca-drop]');
-      const pickFile = f => { S.file = f || null; $('[data-ca-fname]').textContent = S.file ? S.file.name : 'Choose the proposal, SOW or BRD'; drop.classList.toggle('has-file', !!S.file); };
+      const pickFile = f => {
+        S.file = f || null;
+        if (S.file) proposalId = null;                  // a new file replaces the one from the Proposals tab
+        const name = S.file ? S.file.name : proposalId ? `${proposalName || 'Proposal'} (from the Proposals tab)` : 'Choose the proposal, SOW or BRD';
+        $('[data-ca-fname]').textContent = name;
+        drop.classList.toggle('has-file', !!(S.file || proposalId));
+      };
+      pickFile(null);
       fileIn.addEventListener('change', () => pickFile(fileIn.files[0]));
       drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('is-over'); });
       drop.addEventListener('dragleave', () => drop.classList.remove('is-over'));
@@ -83,10 +90,11 @@
 
     async function start() {
       const notes = ($('#ca-notes')?.value || '').trim();
-      if (!S.file && notes.length < 20) { window.axUI.toast('Choose the proposal file, or describe the scope and phases in the box.', { error: true }); return; }
+      if (!S.file && !proposalId && notes.length < 20) { window.axUI.toast('Choose the proposal file, or describe the scope and phases in the box.', { error: true }); return; }
       const btn = $('[data-ca-start]'); btn.disabled = true;
       const body = new FormData();
       if (S.file) body.append('file', S.file);
+      else if (proposalId) body.append('proposal_id', String(proposalId));
       body.append('text', notes);
       body.append('snapshot', JSON.stringify(snapshot));
       body.append('project_id', pid || '');

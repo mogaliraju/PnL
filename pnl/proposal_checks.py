@@ -168,7 +168,12 @@ def allowed_amounts(commercials: dict) -> list[float]:
 
 
 def run_docx_checks(data: bytes, commercials: dict, *, brand: str, client: str) -> list[dict]:
-    text = docx_text(data)
+    return run_text_checks(docx_text(data), commercials, brand=brand, client=client)
+
+
+def run_text_checks(text: str, commercials: dict, *, brand: str, client: str, house_style: bool = True) -> list[dict]:
+    """The document checks on plain text (Word or PDF). house_style=False skips the rules that only
+    apply to documents the app writes (used for proposals people upload)."""
     results = []
     found = amounts_in(text)
     allowed = allowed_amounts(commercials)
@@ -192,11 +197,15 @@ def run_docx_checks(data: bytes, commercials: dict, *, brand: str, client: str) 
     other = OTHER_BRAND.get(brand) and OTHER_BRAND[brand].search(text)
     results.append(_check('brand', 'Only the chosen brand is mentioned', not other,
                           f'Mentions {other.group(0)}.' if other else ''))
-    d = len(DASHES.findall(text))
-    results.append(_check('style', 'House style (no long dashes)', d == 0, f'{d} long dash(es).' if d else ''))
+    if house_style:
+        d = len(DASHES.findall(text))
+        results.append(_check('style', 'House style (no long dashes)', d == 0, f'{d} long dash(es).' if d else ''))
     return results
 
 
 def detect_brand(data: bytes) -> str:
-    text = docx_text(data)
+    return detect_brand_text(docx_text(data))
+
+
+def detect_brand_text(text: str) -> str:
     return 'cloud4c' if len(OTHER_BRAND['automatonsx'].findall(text)) > len(OTHER_BRAND['cloud4c'].findall(text)) else 'automatonsx'

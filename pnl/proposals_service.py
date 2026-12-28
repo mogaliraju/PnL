@@ -184,6 +184,48 @@ def intake_of(proposal_id: int) -> dict | None:
     return i
 
 
+UPLOAD_EXT = ('.docx', '.pdf')
+
+
+def upload(pid: str, version_no: int, filename: str, data: bytes, username: str, brand: str | None = None) -> int:
+    """An existing proposal (Word or PDF) kept with the project. It's checked against the PnL version
+    it belongs to, like a generated one. No model is involved."""
+    name = os.path.basename(filename or '').strip()[:200]
+    if not name.lower().endswith(UPLOAD_EXT):
+        raise ProposalError('Upload the proposal as Word (.docx) or PDF.')
+    if not data:
+        raise ProposalError('That file is empty.')
+    if len(data) > MAX_UPLOAD:
+        raise ProposalError('That file is larger than 15 MB.')
+    v = next((x for x in storage.list_project_versions(pid) if x['version_no'] == version_no), None)
+    if not v:
+        raise ProposalError(f'Version {version_no} of this project is not saved.')
+    payload = storage.load_project_version(pid, v['vid']) or {}
+    project = payload.get('project') or {}
+    text = extract_text(name, data)
+    if brand not in BRANDS:
+        brand = proposal_checks.detect_brand_text(text)
+    try:
+        com = commercials_from_payload(payload, brand, project_name=project.get('customer') or pid, version_no=version_no,
+                                       client_short=project.get('customer') or '')
+        checks = proposal_checks.run_text_checks(text, com, brand=brand, client=project.get('customer') or '', house_style=False)
+    except engine.EngineInputError:
+        com, checks = None, []
+    intake = {'source': 'upload', 'doc_type': 'Uploaded proposal', 'client': project.get('customer') or '', 'chars': len(text)}
+    with storage._connect() as conn:
+        _require_table(conn)
+        cols = "project_id, version_id, version_no, brand, engagement_type, status, stage, intake, commercials, docx, filename, created_by, finished_at"
+        vals = [pid, v['vid'], version_no, brand, 'uploaded', 'ready', 'Uploaded', json.dumps(intake),
+                json.dumps(com) if com else None, data, name, username, _now()]
+        if _has_checks():
+            cols += ', checks'
+            vals.append(json.dumps(checks))
+        row = storage._execute(conn, f"INSERT INTO proposal({cols}) VALUES ({', '.join('?' * len(vals))}) RETURNING id",
+                               tuple(vals)).fetchone()
+        conn.commit()
+    return row['id']
+
+
 def download(proposal_id: int) -> tuple[bytes, str] | None:
     with storage._connect() as conn:
         _require_table(conn)
