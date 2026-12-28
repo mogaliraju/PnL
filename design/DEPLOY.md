@@ -79,6 +79,11 @@ Start command (also in `render.yaml`): `gunicorn --worker-class gthread --thread
 2. Needs `ANTHROPIC_API_KEY` (step 2.0). Optional: `COMMERCIALS_MODEL` (default `claude-opus-5-5`), `COMMERCIALS_EFFORT` (default `high`).
 3. After the deploy: open a saved project, Resources > **Draft from proposal**, upload a short proposal, answer the questions, check the draft, apply it and **close without saving** (or Save version on a test project only).
 
+## 4d. Level L0
+
+1. Apply migration 0010 with the step 3 commands. It adds level L0 (ordered before L1) and an L0 rate of 7 USD/h on the published card and the open draft, for every category that already has a rate on that card. No existing row changes and saved projects keep their stored rate card. The runner now accepts migrations that only add rows: it checks that every original row is still there with the same values.
+2. After the deploy: Rates and roles shows an L0 column at 7, and L0 appears in the level picker for those categories.
+
 ## 5. Deploy
 
 Merge `redesign-2026` into `master` (a pull request is recommended) and let Render deploy. Then:
