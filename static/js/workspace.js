@@ -137,6 +137,7 @@
       if (p.published_rate_card_version) W.publishedVersion = p.published_rate_card_version;
       delete p.published_rate_card_version;
       W.p = normalise(p);
+      fillFromPublished(W.p);
       W.versions = await versionsP;
     } else {
       W.p = normalise({
@@ -156,6 +157,26 @@
     liveFx(!W.p.fx_rate);
     render();
     calc();
+  }
+
+  // A published card can gain rates without a new version (a level added by migration 0010, for
+  // example). When the project pins that same version, add the rates its stored copy is missing.
+  // Rates it already has are never touched, so no existing line changes cost.
+  function fillFromPublished(p) {
+    if (!p.rate_card_version || p.rate_card_version !== W.publishedVersion || !W.publishedCard.length) return;
+    const own = Array.isArray(p.rate_card) ? p.rate_card : [];
+    const byLevel = new Map(own.map(e => [e.level, e]));
+    const hasRates = e => e && e.rates && typeof e.rates === 'object' && Object.keys(e.rates).length;
+    if (own.some(e => !hasRates(e))) return;      // flat legacy rates: leave the stored card alone
+    const out = [];
+    for (const pub of W.publishedCard) {
+      const mine = byLevel.get(pub.level);
+      if (!mine) { out.push(JSON.parse(JSON.stringify(pub))); continue; }
+      for (const [cat, rate] of Object.entries(pub.rates || {})) if (mine.rates[cat] == null) mine.rates[cat] = rate;
+      out.push(mine);
+      byLevel.delete(pub.level);
+    }
+    p.rate_card = out.concat([...byLevel.values()]);   // levels only the project has stay, at the end
   }
 
   async function loadVersions() {
@@ -904,6 +925,7 @@
       const snap = await api(`/api/projects/${encodeURIComponent(W.pid)}/versions/${encodeURIComponent(vid)}`);
       const meta = W.p._meta;
       W.p = normalise(snap);
+      fillFromPublished(W.p);
       W.p._meta = meta;
       closeDrawer();
       W.dirty = true;
@@ -1068,6 +1090,7 @@
       const meta = W.p._meta;
       delete snap.published_rate_card_version;
       W.p = normalise(snap);
+      fillFromPublished(W.p);
       W.p._meta = meta;
       W.dirty = true;
       if (rerender) { render(); calc(); }
